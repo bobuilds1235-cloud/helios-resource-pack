@@ -1,0 +1,42 @@
+name: Build and release the pack
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'build.py'
+      - 'helios_models/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: python build.py
+      - name: Release (skipped when the pack bytes did not change)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA1=$(python -c "import json; print(json.load(open('dist/manifest.json'))['sha1'])")
+          LAST=$(gh release view --json body -q .body 2>/dev/null | sed -n 's/^sha1: //p' || true)
+          if [ "$SHA1" = "$LAST" ]; then
+            echo "Pack unchanged ($SHA1); no new release."
+            exit 0
+          fi
+          TAG="pack-${{ github.run_number }}"
+          printf 'sha1: %s\ncommit: %s\n' "$SHA1" "$GITHUB_SHA" > notes.md
+          python -c "import json; m = json.load(open('dist/manifest.json')); print('\nModels:'); [print('- ' + x) for x in m['models']]" >> notes.md
+          gh release create "$TAG" dist/helios_pack.zip dist/manifest.json --title "Helios pack $TAG" --notes-file notes.md
