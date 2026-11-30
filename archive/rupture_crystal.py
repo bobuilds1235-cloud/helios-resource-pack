@@ -1,3 +1,5 @@
+﻿# ARCHIVED: Rupture v3 crystal models (helios:rupture/c*, m*). Not built; kept for rollback.
+# To restore, move it back to helios_models/rupture.py.
 """Cryo / Rupture: the erupting ice crystal.
 
 One thick, stepped, asymmetric crystal made of four boxes (body, shoulder,
