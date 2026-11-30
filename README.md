@@ -22,8 +22,10 @@ item displays.
 
 | Item model | Ability |
 |---|---|
-| `helios:rupture/c0` … `c15`, `m0` … `m15` | Cryo Rupture crystal. There are 16 facing directions, each normal and mirrored, because the colours are pre-lit for the direction the crystal faces. |
+| `helios:cryo/ice_cube_0`, `_1`, `_2` | Cryo Rupture freeze: a translucent frosted ice cube at true size (1.35 × 2.3). Stage 0 is fresh, 1 has small cracks, 2 has large cracks. Its walls are two-sided, so the frozen player sees the ice from inside. |
 | `helios:brittle/shard` | Cryo Brittle shard: a faceted crystal, an opaque core inside a translucent shell. |
+
+Retired models are kept in `archive/`, which is not built, so they can be restored. `archive/rupture_crystal.py` holds the old Rupture crystal.
 
 ## Adding an ability
 
