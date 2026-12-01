@@ -428,6 +428,18 @@ def _star(pack):
     pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png'] = atlas.png()
 
 
+def _bright(atlas, base, style='plain'):
+    """Faces for the Bloom: the game lights side faces at about 0.5 and bottoms
+    lower still, which turned pale surfaces greyish-beige. Sides and bottoms
+    therefore get a gold-shifted, strongly lifted colour (they stay gold in
+    shade); the front/back faces keep the base colour."""
+    f = atlas.uv(base, style)
+    side = atlas.uv(_lift(_mix(base, GOLD, 0.55), 1.45), style)
+    return {'north': f, 'south': f, 'east': side, 'west': side,
+            'up': atlas.uv(_lift(_mix(base, GOLD, 0.25), 1.2), style),
+            'down': atlas.uv(_lift(_mix(base, GOLD, 0.7), 1.6), style)}
+
+
 # ---------------------------------------------------------------------------
 #  The Celestial Bloom: the signature impact, as real geometry
 #  Model space: the ground point is (8, 8, 8) (the display's position); the
@@ -452,7 +464,7 @@ def _seg(atlas, d, r0, y0, L, th, w, t, base, style):
     a, s = d[0], (1 if d[1] == '+' else -1)
     px, pz = (C + s * r0, C) if a == 'x' else (C, C + s * r0)
     py = G + y0
-    f = _all(atlas, base, style)
+    f = _bright(atlas, base, style)
     if th <= 45:
         if a == 'x':
             x1, x2 = (px, px + L) if s > 0 else (px - L, px)
@@ -506,7 +518,7 @@ def _spike(atlas, k):
         pale = _lift(WHITE if i < 3 else PALE, 1.1)
         for gold, wk, tk, col, st in ((True, 1.0, 0.55, _lift(GOLD, 1.2), 'gold'), (False, 0.62, 0.95, pale, 'facet')):
             w, t = hw * wk, tk * k
-            f = _all(atlas, col, st)
+            f = _bright(atlas, col, st)
             e.append(_box([C - w, y1, C - t / 2], [C + w, y2, C + t / 2], f))
             e.append(_box([C - t / 2, y1, C - w], [C + t / 2, y2, C + w], f))
     ay = G + 6.5 * k
@@ -514,13 +526,13 @@ def _spike(atlas, k):
         r1, r2, hy = r1 * k, r2 * k, hy * k
         for gold, hk, tk, col, st in ((True, 1.0, 0.5, _lift(GOLD, 1.2), 'gold'), (False, 0.55, 0.85, _lift(PALE, 1.12), 'facet')):
             h, t = hy * hk, tk * k
-            f = _all(atlas, col, st)
+            f = _bright(atlas, col, st)
             for s in (1, -1):
                 xa, xb = sorted((C + s * r1, C + s * r2))
                 e.append(_box([xa, ay - h, C - t / 2], [xb, ay + h, C + t / 2], f))
                 e.append(_box([C - t / 2, ay - h, xa], [C + t / 2, ay + h, xb], f))
     cs = 1.3 * k
-    cr = _all(atlas, WHITE, 'crystal')
+    cr = _bright(atlas, WHITE, 'crystal')
     e.append(_box([C - cs, G + 4.2 * k, C - cs], [C + cs, G + 8.8 * k, C + cs], cr,
                   {'origin': [C, G + 6.5 * k, C], 'axis': 'y', 'angle': 45}))
     return e
@@ -530,9 +542,9 @@ def _fragment(atlas, x, y, z, s):
     """A small four-pointed star fragment: three crossed tapering bars (from
     any side it reads as a four-pointed star), a white heart, gold points."""
     e = []
-    gold = _all(atlas, _lift(GOLD, 1.2), 'gold')
-    pale = _all(atlas, _lift(PALE, 1.15), 'facet')
-    white = _all(atlas, WHITE, 'crystal')
+    gold = _bright(atlas, _lift(GOLD, 1.2), 'gold')
+    pale = _bright(atlas, _lift(PALE, 1.15), 'facet')
+    white = _bright(atlas, WHITE, 'crystal')
     for ax, L in (('x', 3.0), ('y', 3.6), ('z', 3.0)):
         for hl, hw, f in ((L * s, 0.28 * s, gold), (L * 0.55 * s, 0.6 * s, pale)):
             lo = [x - hw, y - hw, z - hw]
@@ -584,7 +596,7 @@ def _wave_ring(atlas, scale_h=1.0, gaps=(3, 9, 13)):
             else:
                 ang = (90 - beta + 90) % 180 - 90
                 frm, to = [cx - wd / 2, G, cz - L / 2], [cx + wd / 2, G + hh, cz + L / 2]
-            f = _all(atlas, _lift(col, 1.2), 'gold')
+            f = _bright(atlas, _lift(col, 1.2), 'gold')
             f['up'] = atlas.uv(_lift(top, 1.15), 'plain')
             e.append(_box(frm, to, f, {'origin': [cx, G, cz], 'axis': 'y', 'angle': ang} if ang else None))
     return e
