@@ -18,7 +18,7 @@ steps read as bevelled, faceted edges, with real thickness, from any angle.
 Palette: warm white #FFF8E1, pale yellow #FFF1A6, starlight gold #FFD54F,
 rich gold #EFB735, lavender #D8CBFF (a touch only), navy #1E2A5E.
 """
-import math
+import json, math
 from .common import Atlas, NAMESPACE
 
 WHITE = (255, 248, 225)
@@ -115,27 +115,119 @@ def _star(atlas, n, cell, cx, cy, cz, depth):
     return elems
 
 
-def _wand(pack):
-    atlas = Atlas('starlit_wand', 32)
+FRAMES, FRAMETIME = 12, 2          # the wand texture's animation: 12 frames, 1.2 s a cycle
+
+
+class RoleAtlas(Atlas):
+    """An Atlas whose swatches can carry an animation role. While `role` is
+    set, every colour asked for gets its own swatch (a unique key colour),
+    and png() writes FRAMES stacked frames in which those swatches are
+    recoloured by _animate(role, base colour, frame). The item atlas plays
+    the frames (with a .mcmeta), so the wand shimmers with no server work."""
+
+    def __init__(self, name, size=32):
+        super().__init__(name, size)
+        self.role, self.roles = None, {}
+
+    def uv(self, rgba):
+        rgba = tuple(int(round(v)) for v in rgba)[:3]
+        if self.role is None:
+            return super().uv(rgba)
+        r, g, b = rgba
+        for k in range(0, 60):
+            key = (r, g, (b - k) % 256)
+            if key in self.roles and self.roles[key] == (self.role, rgba):
+                break
+            if key not in self.roles and key + (255,) not in self.swatches:
+                self.roles[key] = (self.role, rgba)
+                break
+        return super().uv(key)
+
+    def png(self):
+        import struct, zlib
+        w, h = self.size, self.size * FRAMES
+        px = [(255, 255, 255, 255)] * (w * h)
+        for f in range(FRAMES):
+            for i, rgba in enumerate(self.swatches):
+                key = tuple(rgba[:3])
+                col = _animate(*self.roles[key], f) + (255,) if key in self.roles else rgba
+                cx, cy = i % self.grid, i // self.grid
+                for dy in range(2):
+                    for dx in range(2):
+                        px[(f * self.size + cy * 2 + dy) * w + cx * 2 + dx] = col
+        raw = b''.join(b'\x00' + bytes(c for x in range(w) for c in px[y * w + x]) for y in range(h))
+
+        def chunk(t, d):
+            return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+def _animate(role, base, f):
+    """Colour of a role's swatch in frame f. Roles: star (a soft shimmer),
+    core (the crystal: a stronger pulse), flow0..3 (shaft segments: a gold
+    wave running up the shaft), gem; charged versions start with c."""
+    ph = 2 * math.pi * f / FRAMES
+    charged = role.startswith('c:')
+    r = role[2:] if charged else role
+    if r == 'star':
+        k = 1.0 + (0.16 if charged else 0.07) * (0.5 + 0.5 * math.sin(ph))
+    elif r == 'core':
+        k = 1.0 + (0.3 if charged else 0.16) * (0.5 + 0.5 * math.sin(ph + 1.2))
+    elif r.startswith('flow'):
+        i = int(r[4:])
+        wave = max(0.0, math.cos(ph - i * math.pi / 2)) ** 2
+        k = 1.0 + (0.45 if charged else 0.28) * wave
+    else:
+        k = 1.0 + 0.08 * (0.5 + 0.5 * math.sin(ph))
+    return _lift(base, k)
+
+
+def _wand_elements(atlas, charged):
+    """The wand, upright along +y. Charged: the star and crystal brighter."""
+    pre = 'c:' if charged else ''
+    boost = 1.15 if charged else 1.0
     e = []
     c = 8.0
+    atlas.role = None
     # pommel: a small gold knob with a lavender gem
     e.append(_box([c - 1.1, 0.0, c - 1.1], [c + 1.1, 1.0, c + 1.1], _faces(atlas, RICH, DEEPGOLD, GOLD)))
+    atlas.role = pre + 'gem'
     e.append(_box([c - 0.45, -0.5, c - 0.45], [c + 0.45, 0.1, c + 0.45], _faces(atlas, LAVENDER, _shade(LAVENDER, 0.8))))
+    atlas.role = None
     # handle: navy with two thin gold bands
     e.append(_box([c - 0.8, 1.0, c - 0.8], [c + 0.8, 5.6, c + 0.8], _faces(atlas, NAVY, NAVY_DARK, NAVY_LIT)))
     e.append(_box([c - 0.9, 2.2, c - 0.9], [c + 0.9, 2.6, c + 0.9], _faces(atlas, GOLD, RICH)))
     e.append(_box([c - 0.9, 4.0, c - 0.9], [c + 0.9, 4.4, c + 0.9], _faces(atlas, GOLD, RICH)))
     # collar
     e.append(_box([c - 1.05, 5.6, c - 1.05], [c + 1.05, 6.3, c + 1.05], _faces(atlas, RICH, DEEPGOLD, GOLD)))
-    # shaft: narrow gold, slightly thinner towards the star
-    e.append(_box([c - 0.5, 6.3, c - 0.5], [c + 0.5, 9.6, c + 0.5], _faces(atlas, GOLD, RICH, PALE)))
-    e.append(_box([c - 0.38, 9.6, c - 0.38], [c + 0.38, 11.4, c + 0.38], _faces(atlas, PALE, GOLD, WHITE)))
-    # the star: 11 cells of 0.5 units, about 5.5 units (0.34 blocks) across
-    e += _star(atlas, 11, 0.5, c, 13.9, c, 1.0)
+    # shaft in 4 segments, so a wave of light can run up it (flow0 at the bottom)
+    segs = [(6.3, 7.4, 0.5), (7.4, 8.5, 0.5), (8.5, 9.6, 0.5), (9.6, 11.4, 0.38)]
+    for i, (y1, y2, hw) in enumerate(segs):
+        atlas.role = f'{pre}flow{i}'
+        front = PALE if i == 3 else GOLD
+        e.append(_box([c - hw, y1, c - hw], [c + hw, y2, c + hw],
+                      _faces(atlas, _lift(front, boost), _lift(RICH if i < 3 else GOLD, boost), PALE)))
+    # the star: 11 cells of 0.5 units (0.34 blocks across); body shimmers, core pulses
+    body = _star_cells(11)
+    atlas.role = pre + 'star'
+    e += _star_layer(atlas, body, 11, 0.5, c, 13.9, c - 0.5, c + 0.5, _lift(GOLD, boost), _lift(RICH, boost))
+    mid = _star_cells(7)
+    e += _star_layer(atlas, mid, 7, 0.5, c, 13.85, c - 0.8, c + 0.8, _lift(PALE, boost), _lift(GOLD, boost))
+    atlas.role = pre + 'core'
+    core = _star_cells(3, inner=0.6)
+    e += _star_layer(atlas, core, 3, 0.5, c, 13.825, c - 1.05, c + 1.05, WHITE, _lift(PALE, boost))
+    atlas.role = None
     for el in e:
         for v in el['from'] + el['to']:
             assert -16 <= v <= 32
+    return e
+
+
+def _wand(pack):
+    atlas = RoleAtlas('starlit_wand', 64)
+    idle = _wand_elements(atlas, False)
+    charged = _wand_elements(atlas, True)
     ref = atlas.texture_ref()
     display = {
         'thirdperson_righthand': {'rotation': [0, 90, -12], 'translation': [0, 3.0, 0.5], 'scale': [1.1, 1.1, 1.1]},
@@ -146,8 +238,24 @@ def _wand(pack):
         'ground': {'rotation': [0, 0, 0], 'translation': [0, 2, 0], 'scale': [0.5, 0.5, 0.5]},
         'fixed': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [1, 1, 1]},
     }
-    pack.add_item_model('starlit/wand', {'textures': {'t': ref, 'particle': ref}, 'elements': e, 'display': display})
+    # held in use (right button down): raised and tipped forward, the star brighter
+    raised = dict(display)
+    raised['firstperson_righthand'] = {'rotation': [-28, -10, 10], 'translation': [0.2, 4.6, -2.2], 'scale': [0.55, 0.55, 0.55]}
+    raised['firstperson_lefthand'] = {'rotation': [-28, 10, -10], 'translation': [0.2, 4.6, -2.2], 'scale': [0.55, 0.55, 0.55]}
+    raised['thirdperson_righthand'] = {'rotation': [-35, 90, -12], 'translation': [0, 4.0, 1.5], 'scale': [1.1, 1.1, 1.1]}
+    raised['thirdperson_lefthand'] = {'rotation': [-35, -90, 12], 'translation': [0, 4.0, 1.5], 'scale': [1.1, 1.1, 1.1]}
+    tex = {'t': ref, 'particle': ref}
+    pack.add_item_model('starlit/wand', {'textures': tex, 'elements': idle, 'display': display})
+    pack.add_item_model('starlit/wand_charged', {'textures': tex, 'elements': charged, 'display': raised})
+    # the client switches to the charged model itself while the wand is in use,
+    # so the server never changes the held stack (that would stop the use)
+    pack.files[f'assets/{NAMESPACE}/items/starlit/wand.json'] = json.dumps({'model': {
+        'type': 'minecraft:condition', 'property': 'minecraft:using_item',
+        'on_true': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand_charged'},
+        'on_false': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand'}}}).encode()
     pack.add_texture(atlas)
+    pack.files[f'assets/{NAMESPACE}/textures/item/starlit_wand.png.mcmeta'] = json.dumps(
+        {'animation': {'frametime': FRAMETIME, 'interpolate': True}}).encode()
 
 
 AMBER = (217, 148, 36)
