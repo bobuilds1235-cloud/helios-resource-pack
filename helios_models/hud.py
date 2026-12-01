@@ -26,7 +26,10 @@ One bar, left to right (mirrored in helios_core.sk):
 Glyph chars (private use area):
     U+E000..E007 space -1 .. -128   U+E008 -0.5  U+E009 -0.25
     U+E010..E017 space +1 .. +128   U+E018 +0.5  U+E019 +0.25
-    U+E100 frame   U+E110..E116 strip 1,2,4,..,64 px   U+E118 edge
+    U+E100 frame   U+E110..E116 strip 1,2,4,..,64 px (grey, tinted)
+    U+E120 + 8 b + k   strip segment k of the baked palette bank b
+                       (b = the ability's icon index, see STRIP_BANKS)
+    U+E118 edge
     U+E119 shine   U+E11A channel overlay   U+E11B READY glow
     U+E200 + 2i icon i, U+E201 + 2i its brighter variant
 Icon order (index a style registers with heliosRegisterAbilityHud):
@@ -164,6 +167,30 @@ def strip(w):
     for y, g in enumerate(STRIP_ROWS):
         for x in range(w):
             im.set(x, y, (g, g, g))
+    return im
+
+# Per-ability fills (2026-12-01): one clean primary colour, a thin brighter
+# top highlight in its own hue and a slightly darker bottom edge, baked
+# into the glyphs (a tint could only darken one hue). Bank i belongs to the
+# ability with icon index i; abilities without a bank keep the tinted strip.
+STRIP_BANKS = [
+    # (highlight, body, bottom edge)
+    ('F2FBFF', '8FDCF7', '4FA9CF'),   # 0 Rupture: pale cyan, white highlight
+    ('BFEAFF', '4FA8E0', '2C6FA0'),   # 1 Brittle: deeper ice blue, pale cyan highlight
+    ('9B6BEA', '6A2FC4', '3E1680'),   # 2 Singularity: deep purple, brighter violet
+    ('D9C2FF', '9E5CF0', '6430B8'),   # 3 Wormhole: rich violet, pale purple
+    ('FFF8E1', 'F5DA7A', 'C9A23E'),   # 4 StarWand: pale gold, warm white
+    ('FFF1A6', 'FFC21A', 'C98A0B'),   # 5 Starfall: golden yellow, pale yellow
+]
+BANK_BASE = 0xE120                 # bank i, segment k: U+E120 + 8 i + k
+
+def strip_bank(w, bank):
+    hi, body, lo = (hexc(c) for c in STRIP_BANKS[bank])
+    im = Img(w, STRIP_H)
+    for y in range(STRIP_H):
+        c = hi if y == 0 else (lo if y == STRIP_H - 1 else body)
+        for x in range(w):
+            im.set(x, y, c)
     return im
 
 def edge():
@@ -399,6 +426,8 @@ def assets():
     """(name, Img) for every texture under textures/font/hud, stored 2x."""
     out = [('frame', frame()), ('edge', edge()), ('shine', shine()), ('channel', channel()), ('glow', glow())]
     out += [(f'strip_{w}', strip(w)) for w in SEGMENTS]
+    for b in range(len(STRIP_BANKS)):
+        out += [(f'strip_b{b}_{w}', strip_bank(w, b)) for w in SEGMENTS]
     for name, fn in ICONS:
         im = fn()
         out += [(f'icon_{name}', im), (f'icon_{name}_ready', bright(im))]
@@ -423,6 +452,8 @@ def font_json():
     bm('frame', chr(0xE100), FRAME_H, ASCENT)
     for k, w in enumerate(SEGMENTS):
         bm(f'strip_{w}', chr(0xE110 + k), STRIP_H, ASCENT - 2)
+        for b in range(len(STRIP_BANKS)):
+            bm(f'strip_b{b}_{w}', chr(BANK_BASE + 8 * b + k), STRIP_H, ASCENT - 2)
     bm('edge', chr(0xE118), STRIP_H, ASCENT - 2)
     bm('shine', chr(0xE119), STRIP_H, ASCENT - 2)
     bm('channel', chr(0xE11A), STRIP_H, ASCENT - 2)

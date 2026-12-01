@@ -1,49 +1,66 @@
 ﻿"""Cryo / Rupture freeze: the block of ice a frozen player is sealed in.
 
-ONE model per crack stage, helios:cryo/ice_cube_0 (fresh), _1 (cracks
-start, 1 s) and _2 (cracks spread, 2 s); the server swaps the display's
+Redesign 2026-12-01 ("an enlarged Minecraft ice block, cleaner").
+ONE model per stage, helios:cryo/ice_cube_0 (fresh), _1 (cracks start,
+1 s), _2 (cracks extend and branch, 2 s) and _3 (the same cracks lit
+bright, shown for 2 ticks as it shatters). The server swaps the display's
 item between them, so a stage change is one entity update.
 
 Geometry, at true size (16 units = 1 block), centred on the model origin,
-1.35 x 2.3 x 1.35, no pillars, feet or framing:
-- an outer skin of zero-thickness walls with BOTH faces (the victim sees
-  the ice from inside, others see near and far walls through it), with
-  the four vertical edges and the four top edges cut off by 45-degree
-  bevels, so it reads as a worn block of ice, not a glass case;
-- an inner skin 0.11 inside, fainter, full of bubbles and frost: two
-  layers of translucency read as thick ice without extra entities;
-- a dense frosted band around the base where the ice grips the ground;
-- five small crystals growing out of the walls and the top at slight
-  angles (protrusions, not supports).
+1.35 x 2.3 x 1.35, symmetric, nothing decorative:
+- four walls and a top: zero-thickness planes with BOTH faces (the victim
+  sees the ice from inside, others see near and far walls through it);
+- slim 45-degree bevels on the four vertical and four top edges;
+- a bottom, and a faint inner skin 0.1 inside the walls, so the player
+  reads as embedded in thick ice rather than in a glass case.
 
-Texture (128 x 128, one per stage): translucent pale cyan with smooth
-noise, darker blue depths, varying opacity (110-190 of 255), frosted
-white edges, diagonal facet highlights, trapped air bubbles and frost
-feathers. Cracks are generated ONCE (fixed seeds) as full polylines with
-branches; stage 1 draws the first part of each main crack, stage 2 the
-whole crack plus its branches and two more: the same block fracturing.
+Texture: hand-placed pixel art at the game's own scale (16 texels per
+block, so the faces are 22 x 37 texels and look like vanilla blocks).
+A limited palette: pale translucent cyan, medium ice blue, soft white and
+a few darker blue accents. The middle of each face is the clearest part
+(the victim stays visible); frost gathers on the edges and corners; two
+light streaks and two small sparkles per face; no noise and no gradients.
+Cracks are a fixed set of angular pixel polylines that start at the
+edges: stage 1 draws their first parts, stage 2 extends them and adds
+branches, stage 3 draws exactly the stage-2 cracks in bright white.
 """
-import math, random, struct, zlib
 from .common import NAMESPACE
+import struct, zlib
 
 W, H = 1.35, 2.3            # the server places the model by freeze-cube-height (2.3)
 HW, HH = W / 2, H / 2
-BEV = 0.12                  # bevel on the vertical and top edges
-INSET = 0.11                # inner skin
+BEV = 0.07                  # slim bevel on the vertical and top edges
+INSET = 0.1                 # faint inner skin
 TEX = 128
+FW, FH = 22, 37             # face size in texels (16 per block)
 
-SIDE = (0, 0, 64, 128)      # outer walls
-TOP = (64, 0, 128, 64)      # top face
-BEVEL = (64, 64, 80, 128)   # bevel strips (frosty, brighter)
-SKIRT = (80, 64, 128, 80)   # frosted base band
-INNER = (80, 80, 112, 128)  # inner skin (fainter)
-CRYST = (112, 80, 128, 96)  # protrusion crystals
+SIDE_A = (0, 0, FW, FH)            # north / south walls
+SIDE_B = (24, 0, 24 + FW, FH)      # east / west walls (mirrored art)
+INNER = (48, 0, 48 + FW, FH)       # inner skin
+TOP = (72, 0, 72 + FW, FW)         # top and bottom
+BEV_V = (96, 0, 98, FH)            # vertical bevel strip
+BEV_T = (100, 0, 100 + FW, 2)      # top bevel strip
 
-FROST = (242, 251, 255)   # #F2FBFF
-PALE = (191, 234, 255)    # #BFEAFF
-CYAN = (121, 213, 245)    # #79D5F5
-ICE = (69, 154, 199)      # #459AC7
-DEEP = (40, 107, 150)     # #286B96
+# palette (RGB); alpha is chosen per use
+CLEAR = (178, 228, 250)    # pale translucent cyan
+LIGHT = (214, 242, 255)    # light streaks, frost
+WHITE = (242, 251, 255)    # #F2FBFF highlights
+MID = (121, 196, 236)      # medium ice blue
+ICE = (69, 154, 199)       # #459AC7 accents
+DEEP = (40, 107, 150)      # #286B96 crack lines
+
+# cracks on a 22 x 37 face, as polylines of texel points starting at an edge:
+# (stage-1 part, stage-2 extension, [branches from a stage-1 point])
+CRACKS_SIDE = [
+    ([(0, 24), (3, 22), (5, 22), (7, 20)], [(7, 20), (9, 17), (9, 15), (12, 13)], [[(5, 22), (7, 25), (8, 27)]]),
+    ([(21, 3), (18, 5), (17, 8)], [(17, 8), (15, 10), (15, 13)], [[(17, 8), (19, 11), (20, 13)]]),
+    ([(14, 36), (14, 33), (12, 31)], [(12, 31), (12, 29), (15, 26), (17, 25)], [[(12, 31), (9, 32)]]),
+]
+CRACKS_TOP = [
+    ([(0, 0), (3, 3)], [(3, 3), (6, 4), (8, 7)], [[(6, 4), (8, 2)]]),
+    ([(21, 15), (18, 16)], [(18, 16), (16, 19)], []),
+]
+
 
 def _png(w, h, px):
     raw = b''.join(b'\x00' + bytes(c for x in range(w) for c in px[y * w + x]) for y in range(h))
@@ -52,167 +69,154 @@ def _png(w, h, px):
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
 
-def _mix(a, b, t):
-    t = max(0.0, min(1.0, t))
-    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
-class _Noise:
-    """Smooth value noise on a coarse grid (bilinear, smoothstep)."""
-    def __init__(self, seed, cell):
-        self.rng, self.cell, self.grid = random.Random(seed), cell, {}
-    def _g(self, i, j):
-        if (i, j) not in self.grid:
-            self.grid[(i, j)] = self.rng.random()
-        return self.grid[(i, j)]
-    def __call__(self, x, y):
-        fx, fy = x / self.cell, y / self.cell
-        i, j = int(math.floor(fx)), int(math.floor(fy))
-        tx, ty = fx - i, fy - j
-        tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
-        a = self._g(i, j) + (self._g(i + 1, j) - self._g(i, j)) * tx
-        b = self._g(i, j + 1) + (self._g(i + 1, j + 1) - self._g(i, j + 1)) * tx
-        return a + (b - a) * ty
+class _Face:
+    """A w x h pixel canvas; painted, then copied into the atlas."""
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.px = [[None] * w for _ in range(h)]
 
-def _put(px, x, y, rgb, a):
-    if 0 <= x < TEX and 0 <= y < TEX:
-        px[y * TEX + x] = tuple(rgb) + (int(max(0, min(255, a))),)
+    def put(self, x, y, rgb, a):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.px[y][x] = (rgb, a)
 
-def _ice(px, region, seed, alpha_lo, alpha_hi, frost_bottom):
-    """Translucent crystalline ice inside a pixel rectangle."""
-    x1, y1, x2, y2 = region
-    w, h = x2 - x1, y2 - y1
-    n1, n2 = _Noise(seed, 9), _Noise(seed + 1, 5)
-    rng = random.Random(seed + 2)
-    for y in range(y1, y2):
-        for x in range(x1, x2):
-            a, b = n1(x, y), n2(x, y)
-            c = _mix(PALE, CYAN, 0.15 + 0.5 * a)
-            depth = max(0.0, (a - 0.55) * 2.2)          # darker blue depths
-            c = _mix(c, ICE, depth * 0.7)
-            c = _mix(c, DEEP, max(0.0, depth - 0.6) * 0.6)
-            c = _mix(c, FROST, 0.12 * b)
-            al = alpha_lo + (alpha_hi - alpha_lo) * (0.35 * a + 0.65 * depth)
-            if frost_bottom:                            # frost creeping up from the ground
-                f = (y - (y2 - h * 0.16)) / (h * 0.16)
-                if f > 0:
-                    c, al = _mix(c, FROST, 0.55 * f + 0.15 * b), al + 50 * f
-            _put(px, x, y, c, al)
-    # diagonal facet highlights: two bands at ~60 degrees
-    for k, (off, width) in enumerate(((0.22, 2), (0.63, 1))):
-        for y in range(y1, y2):
-            cx = x1 + int(w * off + (y - y1) * 0.55) % max(1, w)
-            for d in range(width):
-                x = x1 + (cx - x1 + d) % w
-                c = px[y * TEX + x]
-                _put(px, x, y, _mix(c[:3], FROST, 0.35), c[3] + 28)
-    # trapped air bubbles
-    for _ in range(max(6, w * h // 160)):
-        x, y = rng.randrange(x1 + 3, x2 - 3), rng.randrange(y1 + 3, y2 - 3)
-        _put(px, x, y, FROST, 215)
-        if rng.random() < 0.35:
-            _put(px, x + 1, y, _mix(FROST, PALE, 0.4), 190)
-            _put(px, x, y + 1, _mix(FROST, PALE, 0.4), 190)
-    # frost feathers: short forked strokes
-    for _ in range(max(2, w * h // 900)):
-        x, y = rng.uniform(x1 + 4, x2 - 4), rng.uniform(y1 + 4, y2 - 4)
-        ang = rng.uniform(0, 2 * math.pi)
-        for s in range(rng.randint(4, 8)):
-            xi, yi = int(x), int(y)
-            if x1 < xi < x2 - 1 and y1 < yi < y2 - 1:
-                c = px[yi * TEX + xi]
-                _put(px, xi, yi, _mix(c[:3], FROST, 0.45), c[3] + 25)
-            x, y = x + math.cos(ang), y + math.sin(ang)
-            ang += rng.uniform(-0.5, 0.5)
-    # frosted white edges
-    for y in range(y1, y2):
-        for x in range(x1, x2):
-            e = min(x - x1, x2 - 1 - x, y - y1, y2 - 1 - y)
-            if e < 3 and w > 24:   # narrow strips (bevels) keep their ice look
-                c = px[y * TEX + x]
-                t = (0.8, 0.5, 0.25)[e]
-                _put(px, x, y, _mix(c[:3], FROST, t), max(c[3], (235, 210, 185)[e]))
+    def get(self, x, y):
+        return self.px[y][x]
 
-def _frost_fill(px, region, seed, alpha):
-    x1, y1, x2, y2 = region
-    n = _Noise(seed, 3)
-    for y in range(y1, y2):
-        for x in range(x1, x2):
-            v = n(x, y)
-            _put(px, x, y, _mix(_mix(PALE, FROST, 0.45 + 0.5 * v), CYAN, 0.12 * (1 - v)), alpha + 25 * v)
+    def line(self, a, b):
+        """Bresenham texels from a to b (inclusive)."""
+        (x0, y0), (x1, y1) = a, b
+        dx, dy = abs(x1 - x0), -abs(y1 - y0)
+        sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+        err, out = dx + dy, []
+        while True:
+            out.append((x0, y0))
+            if (x0, y0) == (x1, y1):
+                return out
+            e2 = 2 * err
+            if e2 >= dy:
+                err += dy; x0 += sx
+            if e2 <= dx:
+                err += dx; y0 += sy
 
-# --- cracks: generated once, drawn partially per stage --------------------
 
-def _polyline(rng, start, angle, step, n):
-    pts, (x, y) = [start], start
-    for _ in range(n):
-        angle += rng.uniform(-0.55, 0.55)
-        x, y = x + math.cos(angle) * step, y + math.sin(angle) * step
-        pts.append((x, y))
-    return pts, angle
+def _ice_face(w, h, base_alpha, streaks=True, mirror=False):
+    f = _Face(w, h)
+    for y in range(h):
+        for x in range(w):
+            e = min(x, w - 1 - x, y, h - 1 - y)
+            if e == 0:
+                f.put(x, y, LIGHT, 200)                      # the thin frosted border
+            elif e == 1:
+                f.put(x, y, CLEAR, base_alpha + 52)
+                if (x * 3 + y * 5) % 4 == 0:
+                    f.put(x, y, LIGHT, 165)                  # broken second frost row
+            elif e == 2 and (x * 7 + y * 3) % 6 == 0:
+                f.put(x, y, LIGHT, 130)                      # a few specks further in
+            else:
+                f.put(x, y, CLEAR, base_alpha + (22 if e < 4 else 0))
+    # frost gathered in the corners: small stepped triangles
+    for cx, cy, sx, sy in ((0, 0, 1, 1), (w - 1, 0, -1, 1), (0, h - 1, 1, -1), (w - 1, h - 1, -1, -1)):
+        for i in range(4):
+            for j in range(4 - i):
+                a = 215 if i + j <= 1 else (185 if i + j == 2 else 150)
+                f.put(cx + sx * i, cy + sy * j, WHITE if i + j <= 2 else LIGHT, a)
+    # where the ice grips the ground: a slightly heavier frost along the bottom
+    for x in range(1, w - 1):
+        if x % 2 == 0:
+            f.put(x, h - 2, LIGHT, 175)
+        if x % 3 == 1:
+            f.put(x, h - 3, LIGHT, 140)
+    if not streaks:
+        return f
+    def m(x):
+        return w - 1 - x if mirror else x
+    # two light streaks (vanilla ice's diagonal glints), upper left and lower right
+    for (a, b, al) in (((3, 13), (9, 7), 150), ((5, 15), (8, 12), 120), ((13, 31), (18, 26), 140)):
+        for x, y in f.line(a, b):
+            if y < h:
+                f.put(m(x), y, LIGHT, al)
+    # medium blue and darker accents, sparse, near the edges
+    for (x, y) in ((2, 19), (3, 20), (19, 28), (18, 29), (4, 31)):
+        if y < h:
+            f.put(m(x), y, MID, base_alpha + 60)
+    for (x, y) in ((3, 21), (18, 9)):
+        if y < h:
+            f.put(m(x), y, ICE, 165)
+    # two small crystalline sparkles
+    for (x, y) in ((6, 25), (15, 6)):
+        if y < h:
+            f.put(m(x), y, WHITE, 240)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                f.put(m(x) + dx, y + dy, LIGHT, 190)
+    return f
 
-def _crack_set():
-    """[(region, main polyline, [branch polylines with their start index])]"""
-    out = []
-    specs = [  # region, start, angle, step, segments, seed
-        (SIDE, (8, 104), -1.0, 5.0, 10, 11),
-        (SIDE, (56, 30), 2.3, 4.6, 9, 12),
-        (SIDE, (30, 6), 1.45, 5.2, 11, 13),
-        (TOP, (70, 8), 0.75, 4.2, 9, 14),
-        (SIDE, (5, 52), -0.2, 4.4, 8, 15),     # stage 2 only
-        (TOP, (122, 56), -2.4, 4.0, 8, 16),    # stage 2 only
-    ]
-    for region, start, ang, step, n, seed in specs:
-        rng = random.Random(seed)
-        main, _ = _polyline(rng, start, ang, step, n)
-        branches = []
-        for i in range(2, n, 3):
-            a = math.atan2(main[i + 1][1] - main[i][1], main[i + 1][0] - main[i][0])
-            b, _ = _polyline(rng, main[i], a + rng.choice((-1, 1)) * rng.uniform(0.7, 1.2), step * 0.7, 4)
-            branches.append((i, b))
-        out.append((region, main, branches))
-    return out
 
-CRACKS = _crack_set()
-
-def _seg(px, region, a, b, width):
-    x1, y1, x2, y2 = region
-    (ax, ay), (bx, by) = a, b
-    n = int(max(abs(bx - ax), abs(by - ay))) + 1
-    for i in range(n + 1):
-        t = i / max(1, n)
-        x, y = int(round(ax + (bx - ax) * t)), int(round(ay + (by - ay) * t))
-        if x1 + 1 <= x < x2 - 1 and y1 + 1 <= y < y2 - 1:
-            _put(px, x, y, DEEP, 245)
-            if width > 1 and x + 1 < x2 - 1:
-                _put(px, x + 1, y, _mix(DEEP, ICE, 0.5), 235)
-            if y - 1 > y1:                              # white glint just above the crack
-                c = px[(y - 1) * TEX + x]
-                if c[:3] != DEEP:
-                    _put(px, x, y - 1, FROST, 238)
-
-def _draw_cracks(px, stage):
+def _cracks(f, cracks, stage, mirror=False):
+    """Stage 1: first parts. Stage 2: extended with branches. Stage 3: as 2, lit."""
     if stage < 1:
         return
-    for k, (region, main, branches) in enumerate(CRACKS):
-        if stage == 1 and k >= 4:
-            continue
-        upto = len(main) - 1 if stage >= 2 else max(3, int((len(main) - 1) * 0.5))
-        for i in range(upto):
-            _seg(px, region, main[i], main[i + 1], 2 if stage >= 2 and i < upto * 0.6 else 1)
-        for start, b in branches:
-            if start < upto:     # stage 1: the first branch just starts; stage 2: all, full length
-                for i in range(len(b) - 1 if stage >= 2 else 1):
-                    _seg(px, region, b[i], b[i + 1], 1)
+    lines = []
+    for part1, ext, branches in cracks:
+        lines.append(part1)
+        if stage >= 2:
+            lines.append(ext)
+            lines.extend(branches)
+    cells = set()
+    for pts in lines:
+        for i in range(len(pts) - 1):
+            cells.update(f.line(pts[i], pts[i + 1]))
+    if mirror:
+        cells = {(f.w - 1 - x, y) for x, y in cells}
+    lit = stage >= 3
+    for x, y in cells:                                       # one soft glint beside each crack texel
+        n = (x + 1, y - 1) if not lit else None
+        if n and n not in cells:
+            f.put(n[0], n[1], WHITE, 205)
+    if lit:
+        for x, y in cells:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if (x + dx, y + dy) not in cells:
+                    f.put(x + dx, y + dy, LIGHT, 225)
+    for x, y in cells:
+        f.put(x, y, WHITE if lit else DEEP, 255 if lit else 225)
+
+
+def _blit(px, region, f):
+    x1, y1, _, _ = region
+    for y in range(f.h):
+        for x in range(f.w):
+            v = f.get(x, y)
+            if v:
+                rgb, a = v
+                px[(y1 + y) * TEX + x1 + x] = tuple(rgb) + (max(0, min(255, int(a))),)
+
 
 def _texture(stage):
     px = [(0, 0, 0, 0)] * (TEX * TEX)
-    _ice(px, SIDE, 101, 110, 190, True)
-    _ice(px, TOP, 202, 120, 185, False)
-    _ice(px, BEVEL, 303, 130, 185, True)     # ice like the walls (no white "pillars")
-    _frost_fill(px, SKIRT, 404, 215)
-    _ice(px, INNER, 505, 45, 95, False)
-    _frost_fill(px, CRYST, 606, 175)
-    _draw_cracks(px, stage)
+    a = _ice_face(FW, FH, 92)
+    _cracks(a, CRACKS_SIDE, stage)
+    _blit(px, SIDE_A, a)
+    b = _ice_face(FW, FH, 92, mirror=True)
+    _cracks(b, CRACKS_SIDE, stage, mirror=True)
+    _blit(px, SIDE_B, b)
+    t = _ice_face(FW, FW, 105, streaks=False)
+    for x, y in t.line((4, 12), (10, 6)):
+        t.put(x, y, LIGHT, 140)
+    _cracks(t, CRACKS_TOP, stage)
+    _blit(px, TOP, t)
+    inner = _Face(FW, FH)                                    # faint depth layer, plain
+    for y in range(FH):
+        for x in range(FW):
+            e = min(x, FW - 1 - x, y, FH - 1 - y)
+            inner.put(x, y, LIGHT if e == 0 else CLEAR, 70 if e == 0 else 38)
+    _blit(px, INNER, inner)
+    for region in (BEV_V, BEV_T):                            # bevels: the frosted edge itself
+        x1, y1, x2, y2 = region
+        for y in range(y1, y2):
+            for x in range(x1, x2):
+                k = (y if region is BEV_V else x)
+                px[y * TEX + x] = (LIGHT if k % 5 else WHITE) + (190,)
     return _png(TEX, TEX, px)
 
 # --- geometry -------------------------------------------------------------
@@ -220,77 +224,61 @@ def _texture(stage):
 def _u(v):
     return round(8 + 16 * v, 4)
 
-def _uv(region):
+def _uv(region, flip=False):
     x1, y1, x2, y2 = region
     s = 16 / TEX
-    return [round(x1 * s, 4), round(y1 * s, 4), round(x2 * s, 4), round(y2 * s, 4)]
+    uv = [round(x1 * s, 4), round(y1 * s, 4), round(x2 * s, 4), round(y2 * s, 4)]
+    if flip:
+        uv[0], uv[2] = uv[2], uv[0]
+    return uv
 
-def _el(frm, to, faces, uv, rotation=None):
+def _el(frm, to, faces, rotation=None):
+    """faces: {face name: uv}."""
     e = {'from': [_u(v) for v in frm], 'to': [_u(v) for v in to], 'shade': False,
-         'faces': {f: {'uv': uv, 'texture': '#t'} for f in faces}}
+         'faces': {f: {'uv': uv, 'texture': '#t'} for f, uv in faces.items()}}
     if rotation:
         axis, angle, origin = rotation
         e['rotation'] = {'axis': axis, 'angle': angle, 'origin': [_u(v) for v in origin]}
     return e
 
 def _model(stage):
-    side, top, bev, skirt, inner, cryst = (_uv(r) for r in (SIDE, TOP, BEVEL, SKIRT, INNER, CRYST))
+    sa, sb, top, inner, bv, bt = (_uv(SIDE_A), _uv(SIDE_B), _uv(TOP), _uv(INNER), _uv(BEV_V), _uv(BEV_T))
+    # the face seen from inside is mirrored, so the art lines up through the ice
+    sa_in, sb_in = _uv(SIDE_A, True), _uv(SIDE_B, True)
     e = []
     a, ytop = HW - BEV, HH - BEV
-    # outer walls (both faces), shortened by the bevels
-    for z in (-HW, HW):
-        e.append(_el((-a, -HH, z), (a, ytop, z), ('north', 'south'), side))
-    for x in (-HW, HW):
-        e.append(_el((x, -HH, -a), (x, ytop, a), ('east', 'west'), side))
+    for z, out, inn in ((-HW, 'north', 'south'), (HW, 'south', 'north')):
+        e.append(_el((-a, -HH, z), (a, ytop, z), {out: sa, inn: sa_in}))
+    for x, out, inn in ((-HW, 'west', 'east'), (HW, 'east', 'west')):
+        e.append(_el((x, -HH, -a), (x, ytop, a), {out: sb, inn: sb_in}))
     # vertical edge bevels: planes along x, turned 45 degrees about y
-    L = BEV * math.sqrt(2)
+    L = BEV * 2 ** 0.5
     c = HW - BEV / 2
     for sx, sz in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
         cx, cz = sx * c, sz * c
-        ang = 45 if sx == sz else -45
-        e.append(_el((cx - L / 2, -HH, cz), (cx + L / 2, ytop, cz), ('north', 'south'), bev,
-                     ('y', ang, (cx, 0, cz))))
-    # top face (inset) and the four top edge bevels
-    e.append(_el((-a, HH, -a), (a, HH, a), ('up', 'down'), top))
-    cy = HH - BEV / 2
-    for sz in (1, -1):    # along x, sloping at the +z / -z edge: turned about x
-        e.append(_el((-a, cy, sz * c - L / 2), (a, cy, sz * c + L / 2), ('up', 'down'), bev,
-                     ('x', 45 if sz > 0 else -45, (0, cy, sz * c))))
-    for sx in (1, -1):    # along z, sloping at the +x / -x edge: turned about z
-        e.append(_el((sx * c - L / 2, cy, -a), (sx * c + L / 2, cy, a), ('up', 'down'), bev,
-                     ('z', -45 if sx > 0 else 45, (sx * c, cy, 0))))
-    # bottom
-    e.append(_el((-HW, -HH, -HW), (HW, -HH, HW), ('up', 'down'), top))
-    # frosted band around the base (just outside the walls)
-    hb, sk = HW + 0.01, 0.2
-    for z in (-hb, hb):
-        e.append(_el((-a, -HH, z), (a, -HH + sk, z), ('north', 'south'), skirt))
-    for x in (-hb, hb):
-        e.append(_el((x, -HH, -a), (x, -HH + sk, a), ('east', 'west'), skirt))
-    for sx, sz in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
-        cx, cz = sx * (c + 0.007), sz * (c + 0.007)
-        e.append(_el((cx - L / 2, -HH, cz), (cx + L / 2, -HH + sk, cz), ('north', 'south'), skirt,
+        e.append(_el((cx - L / 2, -HH, cz), (cx + L / 2, ytop, cz), {'north': bv, 'south': bv},
                      ('y', 45 if sx == sz else -45, (cx, 0, cz))))
-    # inner skin (fainter): depth
-    hi, ti = HW - INSET, HH - INSET - 0.04
+    # top (inset by the bevels) and the four sloping top edges
+    e.append(_el((-a, HH, -a), (a, HH, a), {'up': top, 'down': top}))
+    cy = HH - BEV / 2
+    for sz in (1, -1):
+        e.append(_el((-a, cy, sz * c - L / 2), (a, cy, sz * c + L / 2), {'up': bt, 'down': bt},
+                     ('x', 45 if sz > 0 else -45, (0, cy, sz * c))))
+    for sx in (1, -1):
+        e.append(_el((sx * c - L / 2, cy, -a), (sx * c + L / 2, cy, a), {'up': bt, 'down': bt},
+                     ('z', -45 if sx > 0 else 45, (sx * c, cy, 0))))
+    e.append(_el((-HW, -HH, -HW), (HW, -HH, HW), {'up': top, 'down': top}))
+    # faint inner skin
+    hi, ti = HW - INSET, HH - INSET
     for z in (-hi, hi):
-        e.append(_el((-hi, -HH, z), (hi, ti, z), ('north', 'south'), inner))
+        e.append(_el((-hi, -HH, z), (hi, ti, z), {'north': inner, 'south': inner}))
     for x in (-hi, hi):
-        e.append(_el((x, -HH, -hi), (x, ti, hi), ('east', 'west'), inner))
-    e.append(_el((-hi, ti, -hi), (hi, ti, hi), ('up', 'down'), inner))
-    # crystals growing out of the walls and the top (leaning outward)
-    allf = ('north', 'south', 'east', 'west', 'up', 'down')
-    for (x, y, z, s, h, axis, ang) in (
-            (-0.32, -HH, HW - 0.03, 0.055, 0.34, 'x', 22.5),
-            (0.25, -HH, -HW + 0.03, 0.045, 0.26, 'x', -22.5),
-            (HW - 0.03, -0.05, 0.22, 0.045, 0.24, 'z', -22.5),
-            (-HW + 0.03, -HH, -0.2, 0.06, 0.38, 'z', 22.5),
-            (0.18, HH - 0.02, -0.16, 0.05, 0.2, 'y', 45)):
-        e.append(_el((x - s, y, z - s), (x + s, y + h, z + s), allf, cryst, (axis, ang, (x, y, z))))
+        e.append(_el((x, -HH, -hi), (x, ti, hi), {'east': inner, 'west': inner}))
+    e.append(_el((-hi, ti, -hi), (hi, ti, hi), {'up': inner, 'down': inner}))
     ref = f'{NAMESPACE}:item/cryo_ice_cube_{stage}'
     return {'textures': {'t': ref, 'particle': ref}, 'elements': e}
 
 def build(pack):
-    for stage in range(3):
+    for stage in range(4):
         pack.files[f'assets/{NAMESPACE}/textures/item/cryo_ice_cube_{stage}.png'] = _texture(stage)
         pack.add_item_model(f'cryo/ice_cube_{stage}', _model(stage))
