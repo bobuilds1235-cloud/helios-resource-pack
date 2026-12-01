@@ -1,54 +1,231 @@
-"""Starlit: the StarWand (held item) and the falling star of Starfall.
+"""Starlit: the StarWand (held item), and the star used by Starfall and by
+the wand's explosive star.
 
-Both stars are pixel-art voxel stars. A five-pointed star polygon is
-rasterised on a grid and every row of filled cells becomes one box, in
-three stacked layers that step towards the viewer: a thick rich-gold body,
-a smaller pale-gold star raised on both faces and a warm-white core. The
-steps read as bevelled, faceted edges, with real thickness, from any angle.
-(Model element rotations only allow 22.5-degree steps, so a star's
-72-degree points cannot be made from rotated boxes.)
+Everything is textured from one TileAtlas per model: every face look (base
+colour + a pixel-art style) gets its own 8x8 tile with real detail (warm edge
+highlights, amber recesses, engravings, a navy grip pattern, crystal
+gradients). Tiles that carry an animation role are recoloured frame by frame
+(12 frames, interpolated .mcmeta), so the wand animates with no server work.
 
-- helios:starlit/wand: a slender navy handle with gold bands and a gold
-  pommel, a narrow gold shaft, and the star at the tip. It is modelled
-  upright along +y; its display transforms hold it like a wand in first
-  and third person, small enough not to block the view.
-- helios:starlit/star: the falling star, about 1 block across, centred
-  on the model origin and facing +z (the server billboards it).
+- helios:starlit/wand (+ wand_charged, shown by the client while the wand is
+  held in use: the item definition is a condition on minecraft:using_item).
+  Upright along +y, three sections:
+    handle  octagonal navy grip (each segment = two boxes, 0 and 45 degrees)
+            tapering upward, gold engraved bands, a gold pommel with a gem;
+    shaft   slender gold, three tapering segments with a gold accent ring and
+            four small prongs that hold the crown;
+    crown   a stepped (bevelled) five-pointed gold star with amber recesses,
+            a warm-white crystal through its centre that pulses gold -> pale
+            -> warm white, and a thin orbital ring of 8 segments whose bright
+            spot runs round it (animated texture: it reads as rotating).
+- helios:starlit/star: the faceted star, about 1 block across, centred,
+  facing +z (the server billboards it): stepped bevels from a rich-gold rim
+  to pale-gold facets, amber walls between the steps, and a crystalline
+  warm-white centre that stands proud of both faces.
 
-Palette: warm white #FFF8E1, pale yellow #FFF1A6, starlight gold #FFD54F,
-rich gold #EFB735, lavender #D8CBFF (a touch only), navy #1E2A5E.
+Palette: warm white #FFF8E1, pale yellow #FFF1A6, gold #FFD54F, rich gold
+#EFB735, amber #D99424, deep navy #14234A, lavender (a touch only).
 """
-import json, math
-from .common import Atlas, NAMESPACE
+import json, math, random, struct, zlib
+from .common import NAMESPACE
 
 WHITE = (255, 248, 225)
 PALE = (255, 241, 166)
 GOLD = (255, 213, 79)
 RICH = (239, 183, 53)
-DEEPGOLD = (196, 138, 30)
+AMBER = (217, 148, 36)
+DEEP = (150, 96, 22)
+NAVY = (20, 35, 74)
+NAVY_LIT = (44, 66, 128)
 LAVENDER = (216, 203, 255)
-NAVY = (30, 42, 94)
-NAVY_LIT = (48, 64, 132)
-NAVY_DARK = (18, 24, 58)
+
+FRAMES, FRAMETIME = 12, 2          # animated textures: 12 frames, 1.2 s a cycle
 
 
 def _shade(rgb, k):
     return tuple(max(0, min(255, int(round(c * k)))) for c in rgb)
 
 
-def _faces(atlas, front, side, top=None):
-    """Front/back faces, sides, and a lighter top edge (catches the light)."""
-    top = top or _shade(side, 1.12)
-    return {
-        'south': atlas.uv(front), 'north': atlas.uv(_shade(front, 0.9)),
-        'east': atlas.uv(side), 'west': atlas.uv(_shade(side, 0.86)),
-        'up': atlas.uv(top), 'down': atlas.uv(_shade(side, 0.72)),
-    }
+def _mix(a, b, t):
+    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
 
-def _box(frm, to, faces):
-    return {'from': [round(v, 4) for v in frm], 'to': [round(v, 4) for v in to], 'shade': False,
-            'faces': {k: {'uv': v, 'texture': '#t'} for k, v in faces.items()}}
+def _lift(rgb, k):
+    """Brighter, keeping the hue: scale towards white once a channel would clip."""
+    m = max(rgb)
+    if m * k <= 255:
+        return _shade(rgb, k)
+    s = 255 / m
+    extra = k / s - 1
+    return tuple(min(255, int(round(c * s + (255 - c * s) * extra * 0.35))) for c in rgb)
+
+
+def _png(w, h, px):
+    raw = b''.join(b'\x00' + bytes(c for x in range(w) for c in px[y * w + x]) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+# ---------------------------------------------------------------------------
+#  Textures
+# ---------------------------------------------------------------------------
+
+def _anim(role, f):
+    """Per-frame recolour of a role: returns a function rgb -> rgb."""
+    if role is None:
+        return lambda c: c
+    ph = 2 * math.pi * f / FRAMES
+    charged = role.startswith('c:')
+    r = role[2:] if charged else role
+    if r == 'crystal':
+        # gold -> pale yellow -> warm white and back
+        t = 0.5 + 0.5 * math.sin(ph)
+        tint = _mix(GOLD, PALE, min(1, t * 2)) if t < 0.5 else _mix(PALE, WHITE, (t - 0.5) * 2)
+        amt = 0.75 if charged else 0.55
+        return lambda c: _lift(_mix(c, tint, amt), 1.12 if charged else 1.0)
+    if r.startswith('ring'):
+        i = int(r[4:])
+        wave = max(0.0, math.cos(ph - i * 2 * math.pi / 8)) ** 6
+        k = 1.0 + (0.9 if charged else 0.6) * wave
+        return lambda c: _lift(c, k)
+    if r.startswith('flow'):
+        i = int(r[4:])
+        wave = max(0.0, math.cos(ph - i * math.pi / 2)) ** 2
+        k = 1.0 + (0.45 if charged else 0.22) * wave
+        return lambda c: _lift(c, k)
+    if r == 'gem':
+        k = 1.0 + 0.12 * (0.5 + 0.5 * math.sin(ph + 2))
+        return lambda c: _lift(c, k)
+    k = 1.0 + (0.14 if charged else 0.06) * (0.5 + 0.5 * math.sin(ph))   # 'star'
+    return lambda c: _lift(c, k)
+
+
+class TileAtlas:
+    """One 8x8 tile per (base colour, style, role). Styles:
+    plain    fine noise, lit top edge, darker bottom edge
+    gold     plain + warm-white highlight on top/left, amber recess bottom/right
+    engrave  gold with an engraved amber zigzag band and dotted rims
+    grip     navy with a lighter diagonal cross-hatch and tiny gold studs
+    crystal  warm-white centre fading to pale edges, two sparkle texels
+    facet    a diagonal highlight band across the face (crystal facets)
+    recess   amber step wall, darker towards the bottom"""
+
+    def __init__(self, name, size=128, tile=8):
+        self.name, self.size, self.tile = name, size, tile
+        self.keys = []
+
+    def uv(self, base, style='plain', role=None):
+        key = (tuple(base), style, role)
+        if key not in self.keys:
+            self.keys.append(key)
+        i = self.keys.index(key)
+        per = self.size // self.tile
+        assert i < per * per, 'atlas full'
+        col, row = i % per, i // per
+        s = 16 / self.size
+        t = self.tile
+        return [round(col * t * s, 4), round(row * t * s, 4), round((col + 1) * t * s, 4), round((row + 1) * t * s, 4)]
+
+    def ref(self):
+        return f'{NAMESPACE}:item/{self.name}'
+
+    def animated(self):
+        return any(k[2] for k in self.keys)
+
+    def png(self):
+        frames = FRAMES if self.animated() else 1
+        w, h = self.size, self.size * frames
+        px = [(0, 0, 0, 0)] * (w * h)
+        per, t = self.size // self.tile, self.tile
+        for f in range(frames):
+            for i, (base, style, role) in enumerate(self.keys):
+                tint = _anim(role, f)
+                ox, oy = (i % per) * t, f * self.size + (i // per) * t
+                for y, row in enumerate(_paint(base, style, i, t)):
+                    for x, c in enumerate(row):
+                        px[(oy + y) * w + ox + x] = tint(c) + (255,)
+        return _png(w, h, px)
+
+
+def _paint(base, style, seed, t):
+    rng = random.Random(seed * 7919 + 17)
+    g = [[_shade(base, 1 + rng.uniform(-0.035, 0.035)) for _ in range(t)] for _ in range(t)]
+    if style == 'grip':
+        for y in range(t):
+            for x in range(t):
+                if (x + y) % 4 == 0 or (x - y) % 4 == 0:
+                    g[y][x] = _mix(base, NAVY_LIT, 0.6)
+                if (x + y) % 4 == 0 and (x - y) % 4 == 0:
+                    g[y][x] = _mix(GOLD, AMBER, 0.3)
+        return g
+    if style == 'crystal':
+        c = (t - 1) / 2
+        for y in range(t):
+            for x in range(t):
+                d = math.hypot(x - c, y - c) / (c * 1.42)
+                g[y][x] = _mix(WHITE, PALE, min(1, d * 1.2))
+        g[1][2] = g[2][1] = (255, 255, 250)
+        g[t - 3][t - 2] = (255, 255, 245)
+        return g
+    if style == 'facet':
+        for y in range(t):
+            for x in range(t):
+                d = abs((x - y)) / t
+                g[y][x] = _lift(g[y][x], 1.0 + 0.22 * max(0, 1 - d * 3))
+        g[0] = [_mix(c, WHITE, 0.3) for c in g[0]]
+        return g
+    if style == 'recess':
+        for y in range(t):
+            g[y] = [_shade(c, 1.0 - 0.25 * y / (t - 1)) for c in g[y]]
+        return g
+    # plain / gold / engrave: edge light and shade
+    g[0] = [_lift(c, 1.12) for c in g[0]]
+    g[t - 1] = [_shade(c, 0.85) for c in g[t - 1]]
+    if style in ('gold', 'engrave'):
+        g[0] = [_mix(c, WHITE, 0.45) for c in g[0]]
+        for y in range(t):
+            g[y][0] = _mix(g[y][0], WHITE, 0.25)
+            g[y][t - 1] = _mix(g[y][t - 1], AMBER, 0.45)
+        g[t - 1] = [_mix(c, AMBER, 0.5) for c in g[t - 1]]
+    if style == 'engrave':
+        for x in range(t):
+            y = 3 + (1 if (x // 2) % 2 else 0)
+            g[y][x] = _mix(base, DEEP, 0.55)
+            if x % 2 == 0:
+                g[1][x] = _mix(g[1][x], DEEP, 0.35)
+                g[t - 2][x] = _mix(g[t - 2][x], DEEP, 0.35)
+    return g
+
+
+# ---------------------------------------------------------------------------
+#  Geometry helpers
+# ---------------------------------------------------------------------------
+
+def _box(frm, to, faces, rotation=None):
+    e = {'from': [round(v, 4) for v in frm], 'to': [round(v, 4) for v in to], 'shade': False,
+         'faces': {k: {'uv': v, 'texture': '#t'} for k, v in faces.items()}}
+    if rotation:
+        e['rotation'] = rotation
+    return e
+
+
+def _all(atlas, base, style='plain', role=None, side=None, sstyle=None):
+    f = atlas.uv(base, style, role)
+    s = atlas.uv(side or base, sstyle or style, role)
+    return {'north': f, 'south': f, 'east': s, 'west': s,
+            'up': atlas.uv(_lift(side or base, 1.08), sstyle or style, role),
+            'down': atlas.uv(_shade(side or base, 0.8), sstyle or style, role)}
+
+
+def _octa(atlas, c, y1, y2, hw, base, style, role=None):
+    """An octagonal prism (a box plus the same box turned 45 degrees about y)."""
+    f = _all(atlas, base, style, role)
+    return [_box([c - hw, y1, c - hw], [c + hw, y2, c + hw], f),
+            _box([c - hw * 0.92, y1, c - hw * 0.92], [c + hw * 0.92, y2, c + hw * 0.92], f,
+                 {'origin': [c, (y1 + y2) / 2, c], 'axis': 'y', 'angle': 45})]
 
 
 def _star_cells(n, inner=0.5, rot=0.0):
@@ -78,189 +255,6 @@ def _star_cells(n, inner=0.5, rot=0.0):
     return cells
 
 
-def _star_layer(atlas, cells, n, cell, cx, cy, z1, z2, front, side):
-    """One layer: every horizontal run of cells becomes one box."""
-    out = []
-    half = n * cell / 2
-    for row in range(n):
-        col = 0
-        while col < n:
-            if (col, row) in cells:
-                start = col
-                while col < n and (col, row) in cells:
-                    col += 1
-                x1 = cx - half + start * cell
-                x2 = cx - half + col * cell
-                y1 = cy - half + row * cell
-                y2 = y1 + cell
-                out.append(_box([x1, y1, z1], [x2, y2, z2], _faces(atlas, front, side)))
-            else:
-                col += 1
-    return out
-
-
-def _star(atlas, n, cell, cx, cy, cz, depth):
-    """A three-layer voxel star centred on (cx, cy, cz), `depth` thick at the rim."""
-    elems = []
-    body = _star_cells(n)
-    elems += _star_layer(atlas, body, n, cell, cx, cy, cz - depth / 2, cz + depth / 2, GOLD, RICH)
-    mid_n = max(5, int(round(n * 0.62)) | 1)
-    mid = _star_cells(mid_n)
-    elems += _star_layer(atlas, mid, mid_n, cell, cx, cy - cell * 0.1, cz - depth / 2 - cell * 0.6,
-                         cz + depth / 2 + cell * 0.6, PALE, GOLD)
-    core_n = max(3, int(round(n * 0.3)) | 1)
-    core = _star_cells(core_n, inner=0.6)
-    elems += _star_layer(atlas, core, core_n, cell, cx, cy - cell * 0.15, cz - depth / 2 - cell * 1.1,
-                         cz + depth / 2 + cell * 1.1, WHITE, PALE)
-    return elems
-
-
-FRAMES, FRAMETIME = 12, 2          # the wand texture's animation: 12 frames, 1.2 s a cycle
-
-
-class RoleAtlas(Atlas):
-    """An Atlas whose swatches can carry an animation role. While `role` is
-    set, every colour asked for gets its own swatch (a unique key colour),
-    and png() writes FRAMES stacked frames in which those swatches are
-    recoloured by _animate(role, base colour, frame). The item atlas plays
-    the frames (with a .mcmeta), so the wand shimmers with no server work."""
-
-    def __init__(self, name, size=32):
-        super().__init__(name, size)
-        self.role, self.roles = None, {}
-
-    def uv(self, rgba):
-        rgba = tuple(int(round(v)) for v in rgba)[:3]
-        if self.role is None:
-            return super().uv(rgba)
-        r, g, b = rgba
-        for k in range(0, 60):
-            key = (r, g, (b - k) % 256)
-            if key in self.roles and self.roles[key] == (self.role, rgba):
-                break
-            if key not in self.roles and key + (255,) not in self.swatches:
-                self.roles[key] = (self.role, rgba)
-                break
-        return super().uv(key)
-
-    def png(self):
-        import struct, zlib
-        w, h = self.size, self.size * FRAMES
-        px = [(255, 255, 255, 255)] * (w * h)
-        for f in range(FRAMES):
-            for i, rgba in enumerate(self.swatches):
-                key = tuple(rgba[:3])
-                col = _animate(*self.roles[key], f) + (255,) if key in self.roles else rgba
-                cx, cy = i % self.grid, i // self.grid
-                for dy in range(2):
-                    for dx in range(2):
-                        px[(f * self.size + cy * 2 + dy) * w + cx * 2 + dx] = col
-        raw = b''.join(b'\x00' + bytes(c for x in range(w) for c in px[y * w + x]) for y in range(h))
-
-        def chunk(t, d):
-            return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
-        return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
-                + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
-
-
-def _animate(role, base, f):
-    """Colour of a role's swatch in frame f. Roles: star (a soft shimmer),
-    core (the crystal: a stronger pulse), flow0..3 (shaft segments: a gold
-    wave running up the shaft), gem; charged versions start with c."""
-    ph = 2 * math.pi * f / FRAMES
-    charged = role.startswith('c:')
-    r = role[2:] if charged else role
-    if r == 'star':
-        k = 1.0 + (0.16 if charged else 0.07) * (0.5 + 0.5 * math.sin(ph))
-    elif r == 'core':
-        k = 1.0 + (0.3 if charged else 0.16) * (0.5 + 0.5 * math.sin(ph + 1.2))
-    elif r.startswith('flow'):
-        i = int(r[4:])
-        wave = max(0.0, math.cos(ph - i * math.pi / 2)) ** 2
-        k = 1.0 + (0.45 if charged else 0.28) * wave
-    else:
-        k = 1.0 + 0.08 * (0.5 + 0.5 * math.sin(ph))
-    return _lift(base, k)
-
-
-def _wand_elements(atlas, charged):
-    """The wand, upright along +y. Charged: the star and crystal brighter."""
-    pre = 'c:' if charged else ''
-    boost = 1.15 if charged else 1.0
-    e = []
-    c = 8.0
-    atlas.role = None
-    # pommel: a small gold knob with a lavender gem
-    e.append(_box([c - 1.1, 0.0, c - 1.1], [c + 1.1, 1.0, c + 1.1], _faces(atlas, RICH, DEEPGOLD, GOLD)))
-    atlas.role = pre + 'gem'
-    e.append(_box([c - 0.45, -0.5, c - 0.45], [c + 0.45, 0.1, c + 0.45], _faces(atlas, LAVENDER, _shade(LAVENDER, 0.8))))
-    atlas.role = None
-    # handle: navy with two thin gold bands
-    e.append(_box([c - 0.8, 1.0, c - 0.8], [c + 0.8, 5.6, c + 0.8], _faces(atlas, NAVY, NAVY_DARK, NAVY_LIT)))
-    e.append(_box([c - 0.9, 2.2, c - 0.9], [c + 0.9, 2.6, c + 0.9], _faces(atlas, GOLD, RICH)))
-    e.append(_box([c - 0.9, 4.0, c - 0.9], [c + 0.9, 4.4, c + 0.9], _faces(atlas, GOLD, RICH)))
-    # collar
-    e.append(_box([c - 1.05, 5.6, c - 1.05], [c + 1.05, 6.3, c + 1.05], _faces(atlas, RICH, DEEPGOLD, GOLD)))
-    # shaft in 4 segments, so a wave of light can run up it (flow0 at the bottom)
-    segs = [(6.3, 7.4, 0.5), (7.4, 8.5, 0.5), (8.5, 9.6, 0.5), (9.6, 11.4, 0.38)]
-    for i, (y1, y2, hw) in enumerate(segs):
-        atlas.role = f'{pre}flow{i}'
-        front = PALE if i == 3 else GOLD
-        e.append(_box([c - hw, y1, c - hw], [c + hw, y2, c + hw],
-                      _faces(atlas, _lift(front, boost), _lift(RICH if i < 3 else GOLD, boost), PALE)))
-    # the star: 11 cells of 0.5 units (0.34 blocks across); body shimmers, core pulses
-    body = _star_cells(11)
-    atlas.role = pre + 'star'
-    e += _star_layer(atlas, body, 11, 0.5, c, 13.9, c - 0.5, c + 0.5, _lift(GOLD, boost), _lift(RICH, boost))
-    mid = _star_cells(7)
-    e += _star_layer(atlas, mid, 7, 0.5, c, 13.85, c - 0.8, c + 0.8, _lift(PALE, boost), _lift(GOLD, boost))
-    atlas.role = pre + 'core'
-    core = _star_cells(3, inner=0.6)
-    e += _star_layer(atlas, core, 3, 0.5, c, 13.825, c - 1.05, c + 1.05, WHITE, _lift(PALE, boost))
-    atlas.role = None
-    for el in e:
-        for v in el['from'] + el['to']:
-            assert -16 <= v <= 32
-    return e
-
-
-def _wand(pack):
-    atlas = RoleAtlas('starlit_wand', 64)
-    idle = _wand_elements(atlas, False)
-    charged = _wand_elements(atlas, True)
-    ref = atlas.texture_ref()
-    display = {
-        'thirdperson_righthand': {'rotation': [0, 90, -12], 'translation': [0, 3.0, 0.5], 'scale': [1.1, 1.1, 1.1]},
-        'thirdperson_lefthand': {'rotation': [0, -90, 12], 'translation': [0, 3.0, 0.5], 'scale': [1.1, 1.1, 1.1]},
-        'firstperson_righthand': {'rotation': [-8, -12, 16], 'translation': [0.5, 3.4, -1.0], 'scale': [0.55, 0.55, 0.55]},
-        'firstperson_lefthand': {'rotation': [-8, 12, -16], 'translation': [0.5, 3.4, -1.0], 'scale': [0.55, 0.55, 0.55]},
-        'gui': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [0.9, 0.9, 0.9]},
-        'ground': {'rotation': [0, 0, 0], 'translation': [0, 2, 0], 'scale': [0.5, 0.5, 0.5]},
-        'fixed': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [1, 1, 1]},
-    }
-    # held in use (right button down): raised and tipped forward, the star brighter
-    raised = dict(display)
-    raised['firstperson_righthand'] = {'rotation': [-28, -10, 10], 'translation': [0.2, 4.6, -2.2], 'scale': [0.55, 0.55, 0.55]}
-    raised['firstperson_lefthand'] = {'rotation': [-28, 10, -10], 'translation': [0.2, 4.6, -2.2], 'scale': [0.55, 0.55, 0.55]}
-    raised['thirdperson_righthand'] = {'rotation': [-35, 90, -12], 'translation': [0, 4.0, 1.5], 'scale': [1.1, 1.1, 1.1]}
-    raised['thirdperson_lefthand'] = {'rotation': [-35, -90, 12], 'translation': [0, 4.0, 1.5], 'scale': [1.1, 1.1, 1.1]}
-    tex = {'t': ref, 'particle': ref}
-    pack.add_item_model('starlit/wand', {'textures': tex, 'elements': idle, 'display': display})
-    pack.add_item_model('starlit/wand_charged', {'textures': tex, 'elements': charged, 'display': raised})
-    # the client switches to the charged model itself while the wand is in use,
-    # so the server never changes the held stack (that would stop the use)
-    pack.files[f'assets/{NAMESPACE}/items/starlit/wand.json'] = json.dumps({'model': {
-        'type': 'minecraft:condition', 'property': 'minecraft:using_item',
-        'on_true': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand_charged'},
-        'on_false': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand'}}}).encode()
-    pack.add_texture(atlas)
-    pack.files[f'assets/{NAMESPACE}/textures/item/starlit_wand.png.mcmeta'] = json.dumps(
-        {'animation': {'frametime': FRAMETIME, 'interpolate': True}}).encode()
-
-
-AMBER = (217, 148, 36)
-
-
 def _levels(cells):
     """Distance of every cell from the star's outline (0 = on the rim), 4-connected."""
     lvl, frontier, k = {}, [c for c in cells if any(
@@ -279,22 +273,22 @@ def _levels(cells):
     return lvl
 
 
-def _bevel_star(atlas, n, cell, c, base, step, top):
+def _facet_star(atlas, n, cell, cx, cy, cz, base, step, top, role=None, boost=1.0, crystal=True, ck=1.25):
     """A cut-gem star: every cell is a column whose thickness grows with its
-    distance from the outline (capped at `top` levels), so the faces step up
-    from a thin rim to a thick centre like bevelled facets. The upper-left
-    half is lit (gold), the lower-right shaded (amber), and the face colour
-    warms from rich gold at the rim to warm white in the centre."""
+    distance from the outline (capped at `top`), so the faces step up from a
+    thin rim to a thick centre. Front faces warm from rich gold at the rim to
+    pale gold inside (lit upper-left half brighter); the step walls between
+    the levels are amber recesses. With `crystal`, a warm-white crystal
+    stands proud through the centre. Colours are lifted because the game
+    lights front faces at ~0.74 (common.game_light)."""
     cells = _star_cells(n)
     lvl = _levels(cells)
     half = n * cell / 2
-    # index = bevel level (0 rim .. top centre); [shaded half, lit half]
-    front = [[AMBER, RICH], [RICH, GOLD], [GOLD, PALE], [WHITE, WHITE]]
-    assert top == len(front) - 1
+    front = [[RICH, GOLD], [GOLD, GOLD], [GOLD, PALE], [PALE, PALE], [PALE, WHITE], [WHITE, WHITE]]
 
     def look(col, row):
         L = min(lvl[(col, row)], top)
-        lit = (n - 1 - col) + row >= n - 1          # upper-left of the anti-diagonal
+        lit = (n - 1 - col) + row >= n - 1
         return L, lit
 
     elems = []
@@ -308,41 +302,132 @@ def _bevel_star(atlas, n, cell, c, base, step, top):
             while col < n and (col, row) in cells and look(col, row) == key:
                 col += 1
             L, lit = key
-            hz = base + step * L                     # half thickness
-            face = front[L][1 if lit else 0]
-            # the game lights a front face at ~0.74 and a side at ~0.5
-            # (common.game_light), so colours are lifted to stay gold, and step
-            # walls stay close to their face so the bevels don't read as stripes
-            f = _lift(face, 1.2)
-            elems.append(_box([c - half + start * cell, c - half + row * cell, c - hz],
-                              [c - half + col * cell, c - half + (row + 1) * cell, c + hz],
-                              {'south': atlas.uv(f), 'north': atlas.uv(f),
-                               'east': atlas.uv(f), 'west': atlas.uv(f),
-                               'up': atlas.uv(_lift(face, 1.05)), 'down': atlas.uv(f)}))
+            hz = base + step * L
+            face = _lift(front[min(L, len(front) - 1)][1 if lit else 0], 1.2 * boost)
+            wall = _lift(AMBER if L < top else RICH, 1.3 * boost)
+            st = 'gold' if L == 0 else 'facet'
+            f = atlas.uv(face, st, role)
+            w = atlas.uv(wall, 'recess', role)
+            elems.append(_box([cx - half + start * cell, cy - half + row * cell, cz - hz],
+                              [cx - half + col * cell, cy - half + (row + 1) * cell, cz + hz],
+                              {'south': f, 'north': f, 'east': w, 'west': w,
+                               'up': atlas.uv(_lift(face, 1.05), 'plain', role), 'down': w}))
+    if crystal:
+        hz = base + step * top + cell * 0.9
+        cs = cell * ck
+        crys = 'c:crystal' if role and role.startswith('c:') else 'crystal'
+        f = atlas.uv(WHITE, 'crystal', crys if role is not None else None)
+        elems.append(_box([cx - cs, cy - cs - cell * 0.3, cz - hz], [cx + cs, cy + cs - cell * 0.3, cz + hz],
+                          {k: f for k in ('north', 'south', 'east', 'west', 'up', 'down')},
+                          {'origin': [cx, cy - cell * 0.3, cz], 'axis': 'z', 'angle': 45}))
     return elems
 
 
-def _lift(rgb, k):
-    """Brighter, keeping the hue: scale towards white once a channel would clip."""
-    m = max(rgb)
-    if m * k <= 255:
-        return _shade(rgb, k)
-    s = 255 / m
-    extra = k / s - 1
-    return tuple(min(255, int(round(c * s + (255 - c * s) * extra * 0.35))) for c in rgb)
+def _ring(atlas, cx, cy, cz, r, thick, pre):
+    """A thin ring of 8 segments in the xy plane round (cx, cy). Each segment's
+    texture is phase-shifted, so a bright spot runs round it (it reads as a
+    slowly rotating ring)."""
+    elems = []
+    seg = 2 * math.pi * r / 8 * 1.04
+    for i in range(8):
+        a = i * 45
+        x = cx + r * math.cos(math.radians(a))
+        y = cy + r * math.sin(math.radians(a))
+        tang = (a + 90) % 180
+        f = _all(atlas, PALE, 'gold', f'{pre}ring{i}', side=GOLD)
+        if tang == 90:
+            elems.append(_box([x - thick / 2, y - seg / 2, cz - thick / 2], [x + thick / 2, y + seg / 2, cz + thick / 2], f))
+        else:
+            rot = ((tang + 90) % 180) - 90
+            elems.append(_box([x - seg / 2, y - thick / 2, cz - thick / 2], [x + seg / 2, y + thick / 2, cz + thick / 2], f,
+                              {'origin': [x, y, cz], 'axis': 'z', 'angle': rot} if rot else None))
+    return elems
 
 
-def _falling_star(pack):
-    atlas = Atlas('starlit_star', 32)
-    # 17 cells of 0.95 units: about 16 units (1 block) across. The rim is 1.2
-    # units thick and each of the 3 steps inward adds 1.4, so the centre is 5.4
-    # (0.34 block): three broad bevels instead of many thin ones.
-    e = _bevel_star(atlas, 17, 0.95, 8.0, 0.6, 0.7, 3)
-    ref = atlas.texture_ref()
+# ---------------------------------------------------------------------------
+#  The wand
+# ---------------------------------------------------------------------------
+
+def _wand_elements(atlas, charged):
+    pre = 'c:' if charged else ''
+    c = 8.0
+    e = []
+    # pommel: gem, engraved gold cap, a thin collar
+    e.append(_box([c - 0.45, -0.7, c - 0.45], [c + 0.45, 0.0, c + 0.45], _all(atlas, LAVENDER, 'plain', pre + 'gem')))
+    e += _octa(atlas, c, 0.0, 0.9, 1.1, RICH, 'engrave')
+    e += _octa(atlas, c, 0.9, 1.2, 0.85, GOLD, 'gold')
+    # handle: octagonal navy grip tapering upward, two engraved gold bands
+    e += _octa(atlas, c, 1.2, 2.5, 0.82, NAVY, 'grip')
+    e += _octa(atlas, c, 2.5, 2.85, 0.92, GOLD, 'engrave')
+    e += _octa(atlas, c, 2.85, 4.35, 0.76, NAVY, 'grip')
+    e += _octa(atlas, c, 4.35, 4.65, 0.86, GOLD, 'engrave')
+    e += _octa(atlas, c, 4.65, 5.7, 0.7, NAVY, 'grip')
+    # collar
+    e += _octa(atlas, c, 5.7, 6.4, 0.95, RICH, 'engrave')
+    # shaft: three tapering gold segments (a light wave runs up them) and an accent ring
+    for i, (y1, y2, hw) in enumerate([(6.4, 8.0, 0.5), (8.0, 9.6, 0.42), (9.6, 11.0, 0.35)]):
+        e.append(_box([c - hw, y1, c - hw], [c + hw, y2, c + hw], _all(atlas, GOLD, 'gold', f'{pre}flow{i}', side=RICH)))
+    e += _octa(atlas, c, 9.45, 9.75, 0.62, PALE, 'gold')
+    # crown seat: a small cup and four prongs reaching up to the star
+    e += _octa(atlas, c, 11.0, 11.5, 0.75, RICH, 'engrave')
+    for dx, dz in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        x, z = c + dx * 0.6, c + dz * 0.6
+        e.append(_box([x - 0.15, 11.4, z - 0.15], [x + 0.15, 12.3, z + 0.15], _all(atlas, PALE, 'gold', side=RICH)))
+    # the crown: a stepped five-pointed star (13 cells of 0.45 units = 0.37 blocks
+    # across) with the crystal through its centre, and the thin orbital ring
+    cy = 14.4
+    e += _facet_star(atlas, 13, 0.45, c, cy, c, 0.28, 0.24, 3, pre + 'star', 1.08 if charged else 1.0, ck=1.9)
+    e += _ring(atlas, c, cy - 0.15, c, 3.6, 0.22, pre)
+    for el in e:
+        for v in el['from'] + el['to']:
+            assert -16 <= v <= 32, el
+    return e
+
+
+def _wand(pack):
+    atlas = TileAtlas('starlit_wand', 128)
+    idle = _wand_elements(atlas, False)
+    charged = _wand_elements(atlas, True)
+    ref = atlas.ref()
+    display = {
+        'thirdperson_righthand': {'rotation': [0, 90, -12], 'translation': [0, 3.0, 0.5], 'scale': [1.05, 1.05, 1.05]},
+        'thirdperson_lefthand': {'rotation': [0, -90, 12], 'translation': [0, 3.0, 0.5], 'scale': [1.05, 1.05, 1.05]},
+        'firstperson_righthand': {'rotation': [-8, -12, 16], 'translation': [0.6, 3.0, -1.0], 'scale': [0.52, 0.52, 0.52]},
+        'firstperson_lefthand': {'rotation': [-8, 12, -16], 'translation': [0.6, 3.0, -1.0], 'scale': [0.52, 0.52, 0.52]},
+        'gui': {'rotation': [0, 0, -40], 'translation': [-0.5, -0.5, 0], 'scale': [0.82, 0.82, 0.82]},
+        'ground': {'rotation': [0, 0, 0], 'translation': [0, 2, 0], 'scale': [0.5, 0.5, 0.5]},
+        'fixed': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [0.9, 0.9, 0.9]},
+    }
+    raised = dict(display)
+    raised['firstperson_righthand'] = {'rotation': [-26, -10, 10], 'translation': [0.3, 4.2, -2.0], 'scale': [0.52, 0.52, 0.52]}
+    raised['firstperson_lefthand'] = {'rotation': [-26, 10, -10], 'translation': [0.3, 4.2, -2.0], 'scale': [0.52, 0.52, 0.52]}
+    raised['thirdperson_righthand'] = {'rotation': [-35, 90, -12], 'translation': [0, 4.0, 1.5], 'scale': [1.05, 1.05, 1.05]}
+    raised['thirdperson_lefthand'] = {'rotation': [-35, -90, 12], 'translation': [0, 4.0, 1.5], 'scale': [1.05, 1.05, 1.05]}
+    tex = {'t': ref, 'particle': ref}
+    pack.add_item_model('starlit/wand', {'textures': tex, 'elements': idle, 'display': display})
+    pack.add_item_model('starlit/wand_charged', {'textures': tex, 'elements': charged, 'display': raised})
+    # the client shows the charged model by itself while the wand is in use, so
+    # the server never swaps the held stack (that stops the use and makes the
+    # hand re-equip, a visible dip)
+    pack.files[f'assets/{NAMESPACE}/items/starlit/wand.json'] = json.dumps({'model': {
+        'type': 'minecraft:condition', 'property': 'minecraft:using_item',
+        'on_true': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand_charged'},
+        'on_false': {'type': 'minecraft:model', 'model': f'{NAMESPACE}:item/starlit/wand'}}}).encode()
+    pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png'] = atlas.png()
+    pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png.mcmeta'] = json.dumps(
+        {'animation': {'frametime': FRAMETIME, 'interpolate': True}}).encode()
+
+
+def _star(pack):
+    atlas = TileAtlas('starlit_star', 64)
+    # 17 cells of 0.95 units: about 1 block across. Rim 1.0 thick, 4 steps of
+    # 0.9, centre 8.2 thick including the crystal: sharp points, a solid body.
+    e = _facet_star(atlas, 17, 0.95, 8.0, 8.0, 8.0, 0.5, 0.45, 4)
+    ref = atlas.ref()
     pack.add_item_model('starlit/star', {'textures': {'t': ref, 'particle': ref}, 'elements': e})
-    pack.add_texture(atlas)
+    pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png'] = atlas.png()
 
 
 def build(pack):
     _wand(pack)
-    _falling_star(pack)
+    _star(pack)
