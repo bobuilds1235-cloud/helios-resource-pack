@@ -150,10 +150,86 @@ def _wand(pack):
     pack.add_texture(atlas)
 
 
+AMBER = (217, 148, 36)
+
+
+def _levels(cells):
+    """Distance of every cell from the star's outline (0 = on the rim), 4-connected."""
+    lvl, frontier, k = {}, [c for c in cells if any(
+        (c[0] + dx, c[1] + dy) not in cells for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))], 0
+    while frontier:
+        nxt = []
+        for c in frontier:
+            if c not in lvl:
+                lvl[c] = k
+        for c in frontier:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                d = (c[0] + dx, c[1] + dy)
+                if d in cells and d not in lvl and d not in nxt:
+                    nxt.append(d)
+        frontier, k = nxt, k + 1
+    return lvl
+
+
+def _bevel_star(atlas, n, cell, c, base, step, top):
+    """A cut-gem star: every cell is a column whose thickness grows with its
+    distance from the outline (capped at `top` levels), so the faces step up
+    from a thin rim to a thick centre like bevelled facets. The upper-left
+    half is lit (gold), the lower-right shaded (amber), and the face colour
+    warms from rich gold at the rim to warm white in the centre."""
+    cells = _star_cells(n)
+    lvl = _levels(cells)
+    half = n * cell / 2
+    # index = bevel level (0 rim .. top centre); [shaded half, lit half]
+    front = [[AMBER, RICH], [RICH, GOLD], [GOLD, PALE], [WHITE, WHITE]]
+    assert top == len(front) - 1
+
+    def look(col, row):
+        L = min(lvl[(col, row)], top)
+        lit = (n - 1 - col) + row >= n - 1          # upper-left of the anti-diagonal
+        return L, lit
+
+    elems = []
+    for row in range(n):
+        col = 0
+        while col < n:
+            if (col, row) not in cells:
+                col += 1
+                continue
+            start, key = col, look(col, row)
+            while col < n and (col, row) in cells and look(col, row) == key:
+                col += 1
+            L, lit = key
+            hz = base + step * L                     # half thickness
+            face = front[L][1 if lit else 0]
+            # the game lights a front face at ~0.74 and a side at ~0.5
+            # (common.game_light), so colours are lifted to stay gold, and step
+            # walls stay close to their face so the bevels don't read as stripes
+            f = _lift(face, 1.2)
+            elems.append(_box([c - half + start * cell, c - half + row * cell, c - hz],
+                              [c - half + col * cell, c - half + (row + 1) * cell, c + hz],
+                              {'south': atlas.uv(f), 'north': atlas.uv(f),
+                               'east': atlas.uv(f), 'west': atlas.uv(f),
+                               'up': atlas.uv(_lift(face, 1.05)), 'down': atlas.uv(f)}))
+    return elems
+
+
+def _lift(rgb, k):
+    """Brighter, keeping the hue: scale towards white once a channel would clip."""
+    m = max(rgb)
+    if m * k <= 255:
+        return _shade(rgb, k)
+    s = 255 / m
+    extra = k / s - 1
+    return tuple(min(255, int(round(c * s + (255 - c * s) * extra * 0.35))) for c in rgb)
+
+
 def _falling_star(pack):
     atlas = Atlas('starlit_star', 32)
-    # 17 cells of 0.95 units: about 16 units (1 block) across, 3.2 units thick
-    e = _star(atlas, 17, 0.95, 8.0, 8.0, 8.0, 3.2)
+    # 17 cells of 0.95 units: about 16 units (1 block) across. The rim is 1.2
+    # units thick and each of the 3 steps inward adds 1.4, so the centre is 5.4
+    # (0.34 block): three broad bevels instead of many thin ones.
+    e = _bevel_star(atlas, 17, 0.95, 8.0, 0.6, 0.7, 3)
     ref = atlas.texture_ref()
     pack.add_item_model('starlit/star', {'textures': {'t': ref, 'particle': ref}, 'elements': e})
     pack.add_texture(atlas)
