@@ -1,0 +1,164 @@
+"""Starlit: the StarWand (held item) and the falling star of Starfall.
+
+Both stars are pixel-art voxel stars. A five-pointed star polygon is
+rasterised on a grid and every row of filled cells becomes one box, in
+three stacked layers that step towards the viewer: a thick rich-gold body,
+a smaller pale-gold star raised on both faces and a warm-white core. The
+steps read as bevelled, faceted edges, with real thickness, from any angle.
+(Model element rotations only allow 22.5-degree steps, so a star's
+72-degree points cannot be made from rotated boxes.)
+
+- helios:starlit/wand: a slender navy handle with gold bands and a gold
+  pommel, a narrow gold shaft, and the star at the tip. It is modelled
+  upright along +y; its display transforms hold it like a wand in first
+  and third person, small enough not to block the view.
+- helios:starlit/star: the falling star, about 1 block across, centred
+  on the model origin and facing +z (the server billboards it).
+
+Palette: warm white #FFF8E1, pale yellow #FFF1A6, starlight gold #FFD54F,
+rich gold #EFB735, lavender #D8CBFF (a touch only), navy #1E2A5E.
+"""
+import math
+from .common import Atlas, NAMESPACE
+
+WHITE = (255, 248, 225)
+PALE = (255, 241, 166)
+GOLD = (255, 213, 79)
+RICH = (239, 183, 53)
+DEEPGOLD = (196, 138, 30)
+LAVENDER = (216, 203, 255)
+NAVY = (30, 42, 94)
+NAVY_LIT = (48, 64, 132)
+NAVY_DARK = (18, 24, 58)
+
+
+def _shade(rgb, k):
+    return tuple(max(0, min(255, int(round(c * k)))) for c in rgb)
+
+
+def _faces(atlas, front, side, top=None):
+    """Front/back faces, sides, and a lighter top edge (catches the light)."""
+    top = top or _shade(side, 1.12)
+    return {
+        'south': atlas.uv(front), 'north': atlas.uv(_shade(front, 0.9)),
+        'east': atlas.uv(side), 'west': atlas.uv(_shade(side, 0.86)),
+        'up': atlas.uv(top), 'down': atlas.uv(_shade(side, 0.72)),
+    }
+
+
+def _box(frm, to, faces):
+    return {'from': [round(v, 4) for v in frm], 'to': [round(v, 4) for v in to], 'shade': False,
+            'faces': {k: {'uv': v, 'texture': '#t'} for k, v in faces.items()}}
+
+
+def _star_cells(n, inner=0.5, rot=0.0):
+    """Cells (col, row) of an n x n grid inside a 5-pointed star, point up."""
+    pts = []
+    for k in range(10):
+        a = math.radians(90 + rot + 36 * k)
+        r = 1.0 if k % 2 == 0 else inner
+        pts.append((r * math.cos(a), r * math.sin(a)))
+
+    def inside(x, y):
+        c = False
+        for i in range(10):
+            (x1, y1), (x2, y2) = pts[i], pts[(i + 1) % 10]
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                c = not c
+        return c
+
+    cells = set()
+    for row in range(n):
+        for col in range(n):
+            x = (col + 0.5) / n * 2 - 1
+            y = (row + 0.5) / n * 2 - 1
+            # the star spans y -0.81..1: map the grid onto that, so it fills it centred
+            if inside(x * 0.92, y * 0.92 + 0.095):
+                cells.add((col, row))
+    return cells
+
+
+def _star_layer(atlas, cells, n, cell, cx, cy, z1, z2, front, side):
+    """One layer: every horizontal run of cells becomes one box."""
+    out = []
+    half = n * cell / 2
+    for row in range(n):
+        col = 0
+        while col < n:
+            if (col, row) in cells:
+                start = col
+                while col < n and (col, row) in cells:
+                    col += 1
+                x1 = cx - half + start * cell
+                x2 = cx - half + col * cell
+                y1 = cy - half + row * cell
+                y2 = y1 + cell
+                out.append(_box([x1, y1, z1], [x2, y2, z2], _faces(atlas, front, side)))
+            else:
+                col += 1
+    return out
+
+
+def _star(atlas, n, cell, cx, cy, cz, depth):
+    """A three-layer voxel star centred on (cx, cy, cz), `depth` thick at the rim."""
+    elems = []
+    body = _star_cells(n)
+    elems += _star_layer(atlas, body, n, cell, cx, cy, cz - depth / 2, cz + depth / 2, GOLD, RICH)
+    mid_n = max(5, int(round(n * 0.62)) | 1)
+    mid = _star_cells(mid_n)
+    elems += _star_layer(atlas, mid, mid_n, cell, cx, cy - cell * 0.1, cz - depth / 2 - cell * 0.6,
+                         cz + depth / 2 + cell * 0.6, PALE, GOLD)
+    core_n = max(3, int(round(n * 0.3)) | 1)
+    core = _star_cells(core_n, inner=0.6)
+    elems += _star_layer(atlas, core, core_n, cell, cx, cy - cell * 0.15, cz - depth / 2 - cell * 1.1,
+                         cz + depth / 2 + cell * 1.1, WHITE, PALE)
+    return elems
+
+
+def _wand(pack):
+    atlas = Atlas('starlit_wand', 32)
+    e = []
+    c = 8.0
+    # pommel: a small gold knob with a lavender gem
+    e.append(_box([c - 1.1, 0.0, c - 1.1], [c + 1.1, 1.0, c + 1.1], _faces(atlas, RICH, DEEPGOLD, GOLD)))
+    e.append(_box([c - 0.45, -0.5, c - 0.45], [c + 0.45, 0.1, c + 0.45], _faces(atlas, LAVENDER, _shade(LAVENDER, 0.8))))
+    # handle: navy with two thin gold bands
+    e.append(_box([c - 0.8, 1.0, c - 0.8], [c + 0.8, 5.6, c + 0.8], _faces(atlas, NAVY, NAVY_DARK, NAVY_LIT)))
+    e.append(_box([c - 0.9, 2.2, c - 0.9], [c + 0.9, 2.6, c + 0.9], _faces(atlas, GOLD, RICH)))
+    e.append(_box([c - 0.9, 4.0, c - 0.9], [c + 0.9, 4.4, c + 0.9], _faces(atlas, GOLD, RICH)))
+    # collar
+    e.append(_box([c - 1.05, 5.6, c - 1.05], [c + 1.05, 6.3, c + 1.05], _faces(atlas, RICH, DEEPGOLD, GOLD)))
+    # shaft: narrow gold, slightly thinner towards the star
+    e.append(_box([c - 0.5, 6.3, c - 0.5], [c + 0.5, 9.6, c + 0.5], _faces(atlas, GOLD, RICH, PALE)))
+    e.append(_box([c - 0.38, 9.6, c - 0.38], [c + 0.38, 11.4, c + 0.38], _faces(atlas, PALE, GOLD, WHITE)))
+    # the star: 11 cells of 0.5 units, about 5.5 units (0.34 blocks) across
+    e += _star(atlas, 11, 0.5, c, 13.9, c, 1.0)
+    for el in e:
+        for v in el['from'] + el['to']:
+            assert -16 <= v <= 32
+    ref = atlas.texture_ref()
+    display = {
+        'thirdperson_righthand': {'rotation': [0, 90, -12], 'translation': [0, 3.0, 0.5], 'scale': [1.1, 1.1, 1.1]},
+        'thirdperson_lefthand': {'rotation': [0, -90, 12], 'translation': [0, 3.0, 0.5], 'scale': [1.1, 1.1, 1.1]},
+        'firstperson_righthand': {'rotation': [-8, -12, 16], 'translation': [0.5, 3.4, -1.0], 'scale': [0.55, 0.55, 0.55]},
+        'firstperson_lefthand': {'rotation': [-8, 12, -16], 'translation': [0.5, 3.4, -1.0], 'scale': [0.55, 0.55, 0.55]},
+        'gui': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [0.9, 0.9, 0.9]},
+        'ground': {'rotation': [0, 0, 0], 'translation': [0, 2, 0], 'scale': [0.5, 0.5, 0.5]},
+        'fixed': {'rotation': [0, 0, -40], 'translation': [0, 0, 0], 'scale': [1, 1, 1]},
+    }
+    pack.add_item_model('starlit/wand', {'textures': {'t': ref, 'particle': ref}, 'elements': e, 'display': display})
+    pack.add_texture(atlas)
+
+
+def _falling_star(pack):
+    atlas = Atlas('starlit_star', 32)
+    # 17 cells of 0.95 units: about 16 units (1 block) across, 3.2 units thick
+    e = _star(atlas, 17, 0.95, 8.0, 8.0, 8.0, 3.2)
+    ref = atlas.texture_ref()
+    pack.add_item_model('starlit/star', {'textures': {'t': ref, 'particle': ref}, 'elements': e})
+    pack.add_texture(atlas)
+
+
+def build(pack):
+    _wand(pack)
+    _falling_star(pack)
