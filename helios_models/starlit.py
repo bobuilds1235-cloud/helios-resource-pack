@@ -428,6 +428,203 @@ def _star(pack):
     pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png'] = atlas.png()
 
 
+# ---------------------------------------------------------------------------
+#  The Celestial Bloom: the signature impact, as real geometry
+#  Model space: the ground point is (8, 8, 8) (the display's position); the
+#  script scales the displays (2 x a visual scale), so 8 units = 1 block at
+#  scale 2. States (item models helios:starlit/bloom/<state>):
+#    main display:  s0 (seed spike), m1 (bud), m2 (opening), m3 (full crown),
+#                   f1 f2 f3 (the crown breaking into star fragments)
+#    diag display:  d1 d2 d3, df1 df2 df3 (the other 4 blades, turned 45
+#                   degrees by the script; slightly lower and shorter)
+#    ring display:  ring, ring_fade (the ground wave; scaled out by the script)
+#  Element rotations follow the game: right-handed about the axis (z: x->y,
+#  x: y->z, y: z->x), in 22.5-degree steps up to 45.
+# ---------------------------------------------------------------------------
+
+C, G = 8.0, 8.0
+
+
+def _seg(atlas, d, r0, y0, L, th, w, t, base, style):
+    """One blade segment in direction d (x+ x- z+ z-), from radial r0 and height
+    y0, length L at th degrees above horizontal (0..90 in 22.5 steps), width w
+    (horizontal, across the blade) and thickness t. Returns (element, r1, y1)."""
+    a, s = d[0], (1 if d[1] == '+' else -1)
+    px, pz = (C + s * r0, C) if a == 'x' else (C, C + s * r0)
+    py = G + y0
+    f = _all(atlas, base, style)
+    if th <= 45:
+        if a == 'x':
+            x1, x2 = (px, px + L) if s > 0 else (px - L, px)
+            frm, to = [x1, py - t / 2, C - w / 2], [x2, py + t / 2, C + w / 2]
+            rot = {'origin': [px, py, pz], 'axis': 'z', 'angle': s * th} if th else None
+        else:
+            z1, z2 = (pz, pz + L) if s > 0 else (pz - L, pz)
+            frm, to = [C - w / 2, py - t / 2, z1], [C + w / 2, py + t / 2, z2]
+            rot = {'origin': [px, py, pz], 'axis': 'x', 'angle': -s * th} if th else None
+    else:
+        dl = 90 - th
+        if a == 'x':
+            frm, to = [px - t / 2, py, C - w / 2], [px + t / 2, py + L, C + w / 2]
+            rot = {'origin': [px, py, pz], 'axis': 'z', 'angle': -s * dl} if dl else None
+        else:
+            frm, to = [C - w / 2, py, pz - t / 2], [C + w / 2, py + L, pz + t / 2]
+            rot = {'origin': [px, py, pz], 'axis': 'x', 'angle': s * dl} if dl else None
+    r1 = r0 + L * math.cos(math.radians(th))
+    y1 = y0 + L * math.sin(math.radians(th))
+    return _box(frm, to, f, rot), r1, y1
+
+
+def _blade(atlas, d, segs, r0=1.5, y0=0.5):
+    """A petal: a chain of segments, each a gold plate with a slightly thicker,
+    narrower pale plate on it (pale inner surface, richer gold edges); the
+    tip segment is pale gold."""
+    e, r, y = [], r0, y0
+    for i, (L, th, w) in enumerate(segs):
+        tip = i == len(segs) - 1
+        g, _, _ = _seg(atlas, d, r, y, L, th, w, 0.7, _lift(RICH, 1.2), 'gold')
+        p, r1, y1 = _seg(atlas, d, r, y, L, th, w * 0.58, 1.05, _lift(PALE if not tip else GOLD, 1.15), 'facet')
+        e += [g, p]
+        r, y = r1, y1
+    return e
+
+
+SPIKE = [(0, 3, 2.2), (3, 7, 2.8), (7, 10, 2.4), (10, 13, 1.8), (13, 16, 1.2), (16, 18.5, 0.7), (18.5, 20.5, 0.3)]
+ARM = [(0, 2.8, 1.6), (2.8, 3.8, 0.9), (3.8, 4.8, 0.35)]
+
+
+def _spike(atlas, k):
+    """The central four-pointed star rising from the ground: two crossed
+    vertical plates tapering to a point (a four-pointed cross-section), four
+    short horizontal arms at a third of the height, and a warm-white crystal
+    at the heart. Each plate is gold with a pale plate inside it (gold edges).
+    k scales the whole spike (the fracture states shrink it)."""
+    e = []
+    n = len(SPIKE)
+    for i, (y1, y2, hw) in enumerate(SPIKE):
+        y1, y2, hw = G + y1 * k, G + y2 * k, hw * k
+        pale = _lift(WHITE if i < 3 else PALE, 1.1)
+        for gold, wk, tk, col, st in ((True, 1.0, 0.55, _lift(GOLD, 1.2), 'gold'), (False, 0.62, 0.95, pale, 'facet')):
+            w, t = hw * wk, tk * k
+            f = _all(atlas, col, st)
+            e.append(_box([C - w, y1, C - t / 2], [C + w, y2, C + t / 2], f))
+            e.append(_box([C - t / 2, y1, C - w], [C + t / 2, y2, C + w], f))
+    ay = G + 6.5 * k
+    for r1, r2, hy in ARM:
+        r1, r2, hy = r1 * k, r2 * k, hy * k
+        for gold, hk, tk, col, st in ((True, 1.0, 0.5, _lift(GOLD, 1.2), 'gold'), (False, 0.55, 0.85, _lift(PALE, 1.12), 'facet')):
+            h, t = hy * hk, tk * k
+            f = _all(atlas, col, st)
+            for s in (1, -1):
+                xa, xb = sorted((C + s * r1, C + s * r2))
+                e.append(_box([xa, ay - h, C - t / 2], [xb, ay + h, C + t / 2], f))
+                e.append(_box([C - t / 2, ay - h, xa], [C + t / 2, ay + h, xb], f))
+    cs = 1.3 * k
+    cr = _all(atlas, WHITE, 'crystal')
+    e.append(_box([C - cs, G + 4.2 * k, C - cs], [C + cs, G + 8.8 * k, C + cs], cr,
+                  {'origin': [C, G + 6.5 * k, C], 'axis': 'y', 'angle': 45}))
+    return e
+
+
+def _fragment(atlas, x, y, z, s):
+    """A small four-pointed star fragment: three crossed tapering bars (from
+    any side it reads as a four-pointed star), a white heart, gold points."""
+    e = []
+    gold = _all(atlas, _lift(GOLD, 1.2), 'gold')
+    pale = _all(atlas, _lift(PALE, 1.15), 'facet')
+    white = _all(atlas, WHITE, 'crystal')
+    for ax, L in (('x', 3.0), ('y', 3.6), ('z', 3.0)):
+        for hl, hw, f in ((L * s, 0.28 * s, gold), (L * 0.55 * s, 0.6 * s, pale)):
+            lo = [x - hw, y - hw, z - hw]
+            hi = [x + hw, y + hw, z + hw]
+            i = 'xyz'.index(ax)
+            lo[i], hi[i] = (x, y, z)[i] - hl, (x, y, z)[i] + hl
+            e.append(_box(lo, hi, f))
+    c = 0.8 * s
+    e.append(_box([x - c, y - c, z - c], [x + c, y + c, z + c], white))
+    return e
+
+
+MAIN_BLADES = {
+    'm1': [(6, 90, 3.6), (4, 67.5, 2.8)],
+    'm2': [(8, 67.5, 4.8), (7, 45, 4.0), (5, 45, 2.4)],
+    'm3': [(8, 67.5, 5.0), (8, 45, 4.4), (8, 22.5, 3.3), (4, 0, 1.5)],
+}
+DIAG_BLADES = {
+    'd1': [(5, 90, 3.2), (3.5, 67.5, 2.5)],
+    'd2': [(7, 67.5, 4.2), (6, 45, 3.5), (4, 45, 2.2)],
+    'd3': [(7, 67.5, 4.5), (7, 45, 3.9), (7, 22.5, 2.9), (3.5, 0, 1.4)],
+}
+# fracture: (radial, height, fragment size, spike scale) per state
+MAIN_FRAC = {'f1': (13, 11, 1.2, 0.55), 'f2': (18, 15, 0.95, 0.3), 'f3': (22, 14, 0.6, 0)}
+DIAG_FRAC = {'df1': (12, 9, 1.05), 'df2': (17, 13, 0.85), 'df3': (21, 12, 0.55)}
+DIRS = ('x+', 'x-', 'z+', 'z-')
+
+
+def _wave_ring(atlas, scale_h=1.0, gaps=(3, 9, 13)):
+    """The ground wave: an annulus of 16 arc segments, each a radial profile
+    of three boxes: a low rich-gold trailing edge, a gold body and a raised
+    pale leading edge with a warm-white top. A few segments are short, so
+    the band has small breaks."""
+    e = []
+    prof = [(6.9, 7.6, 0.35, RICH, RICH), (7.6, 8.2, 0.75, GOLD, GOLD), (8.2, 8.6, 1.3, PALE, WHITE)]
+    for i in range(16):
+        phi = i * 22.5
+        beta = (phi + 90) % 180
+        for ra, rb, h, col, top in prof:
+            r = (ra + rb) / 2
+            L = 2 * math.pi * r / 16 * (0.55 if i in gaps else 1.04)
+            wd = rb - ra
+            cx = C + r * math.cos(math.radians(phi))
+            cz = C + r * math.sin(math.radians(phi))
+            hh = h * scale_h
+            a_x = (-beta + 90) % 180 - 90
+            if abs(a_x) <= 45:
+                frm, to, ang = [cx - L / 2, G, cz - wd / 2], [cx + L / 2, G + hh, cz + wd / 2], a_x
+            else:
+                ang = (90 - beta + 90) % 180 - 90
+                frm, to = [cx - wd / 2, G, cz - L / 2], [cx + wd / 2, G + hh, cz + L / 2]
+            f = _all(atlas, _lift(col, 1.2), 'gold')
+            f['up'] = atlas.uv(_lift(top, 1.15), 'plain')
+            e.append(_box(frm, to, f, {'origin': [cx, G, cz], 'axis': 'y', 'angle': ang} if ang else None))
+    return e
+
+
+def _bloom(pack):
+    atlas = TileAtlas('starlit_bloom', 64)
+    models = {'s0': _spike(atlas, 1.0)}
+    for st, segs in MAIN_BLADES.items():
+        e = _spike(atlas, 1.0)
+        for d in DIRS:
+            e += _blade(atlas, d, segs)
+        models[st] = e
+    for st, (r, h, s, k) in MAIN_FRAC.items():
+        e = _spike(atlas, k) if k else []
+        for d in DIRS:
+            sx, sz = {'x+': (1, 0), 'x-': (-1, 0), 'z+': (0, 1), 'z-': (0, -1)}[d]
+            e += _fragment(atlas, C + sx * r, G + h, C + sz * r, s)
+        models[st] = e
+    for st, segs in DIAG_BLADES.items():
+        e = []
+        for d in DIRS:
+            e += _blade(atlas, d, segs)
+        models[st] = e
+    for st, (r, h, s) in DIAG_FRAC.items():
+        e = []
+        for d in DIRS:
+            sx, sz = {'x+': (1, 0), 'x-': (-1, 0), 'z+': (0, 1), 'z-': (0, -1)}[d]
+            e += _fragment(atlas, C + sx * r, G + h + (1.5 if d[0] == 'z' else 0), C + sz * r, s)
+        models[st] = e
+    models['ring'] = _wave_ring(atlas)
+    models['ring_fade'] = _wave_ring(atlas, 0.55, (1, 3, 5, 8, 9, 11, 13, 15))
+    ref = atlas.ref()
+    for st, e in models.items():
+        pack.add_item_model(f'starlit/bloom/{st}', {'textures': {'t': ref, 'particle': ref}, 'elements': e})
+    pack.files[f'assets/{NAMESPACE}/textures/item/{atlas.name}.png'] = atlas.png()
+    return models
+
+
 def build(pack):
     _wand(pack)
     _star(pack)
+    _bloom(pack)
