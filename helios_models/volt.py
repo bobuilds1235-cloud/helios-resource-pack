@@ -324,8 +324,12 @@ def _pistol(pack):
 
     def disp(kick, back, up):
         d = dict(common)
-        d['thirdperson_righthand'] = tp_r
-        d['thirdperson_lefthand'] = tp_l
+        for key, base in (('thirdperson_righthand', tp_r), ('thirdperson_lefthand', tp_l)):
+            r = list(base['rotation'])
+            t = list(base['translation'])
+            r[0] -= kick * 0.6
+            t[2] += back * 0.5
+            d[key] = {'rotation': r, 'translation': t, 'scale': base['scale']}
         for key, base in (('firstperson_righthand', fp_r), ('firstperson_lefthand', fp_l)):
             r = list(base['rotation'])
             t = list(base['translation'])
@@ -342,8 +346,64 @@ def _pistol(pack):
         {'textures': tex, 'elements': fire, 'display': disp(14, 1.6, 0.5)}, separators=(',', ':')).encode()
     pack.files[f'assets/{NAMESPACE}/models/item/volt/pistol_recoil.json'] = json.dumps(
         {'parent': f'{NAMESPACE}:item/volt/pistol', 'display': disp(6, 0.7, 0.2)}, separators=(',', ':')).encode()
-    for name in ('pistol', 'pistol_fire', 'pistol_recoil'):
+    # the recoil as one keyframe per tick (held items can't interpolate, so
+    # the curve is sampled densely instead): a sharp kick, then an ease-out
+    # return. k1 keeps the bright chamber, k2-k4 the idle one.
+    keys = [('pistol_k1', 'pistol_fire', 10.5, 1.25, 0.38), ('pistol_k2', 'pistol', 6.5, 0.8, 0.24),
+            ('pistol_k3', 'pistol', 3.2, 0.4, 0.12), ('pistol_k4', 'pistol', 1.0, 0.12, 0.04)]
+    for name, parent, kick, back, up in keys:
+        pack.files[f'assets/{NAMESPACE}/models/item/volt/{name}.json'] = json.dumps(
+            {'parent': f'{NAMESPACE}:item/volt/{parent}', 'display': disp(kick, back, up)}, separators=(',', ':')).encode()
+    for name in ('pistol', 'pistol_fire', 'pistol_recoil') + tuple(k[0] for k in keys):
         _definition(pack, f'volt/{name}')
+    atlas.add_to(pack)
+
+
+# ---------------------------------------------------------------------------
+#  The Airborne cloud: a small flat-topped cumulus ridden under the feet.
+#  Centred on x/z 8, its flat top at y 8 (the display's origin), 1.4 blocks
+#  wide, rounded and layered below: a core slab, two crossing slabs that
+#  round the outline, a few low puffs on the top edge, and two smaller
+#  layers underneath. Soft white top, pale blue-grey sides, a cooler
+#  underside; flat colours with one light row (no noise).
+# ---------------------------------------------------------------------------
+
+def _cloud(pack):
+    atlas = Atlas('volt_cloud', 64)
+    top = (250, 252, 255)
+    side = (232, 240, 250)
+    under = (204, 214, 230)
+    puff = _faces(atlas, side, top=top, bottom=under)
+    boxes = [
+        ([-0.5, 4.6, 0.5], [16.5, 8.0, 15.5]),
+        ([-3.0, 5.0, 3.0], [19.0, 7.8, 13.0]),
+        ([2.0, 5.0, -2.5], [14.0, 7.8, 18.5]),
+        ([-1.5, 6.6, 3.0], [5.5, 8.6, 10.5]),
+        ([10.5, 6.6, 6.5], [17.0, 8.5, 14.5]),
+        ([4.0, 6.5, -1.5], [11.0, 8.45, 5.0]),
+        ([6.0, 6.6, 11.5], [13.0, 8.55, 17.5]),
+        ([-1.0, 3.4, 3.5], [6.5, 5.2, 12.5]),
+        ([9.5, 3.4, 3.5], [17.0, 5.2, 12.5]),
+        ([1.5, 2.6, 1.5], [14.5, 4.8, 14.5]),
+        ([4.0, 1.4, 4.0], [12.0, 2.8, 12.0]),
+    ]
+    el = [_box(a, b, puff) for a, b in boxes]
+    # six rounded lobes round the rim (each a box turned 45 degrees about y),
+    # so the outline bulges like a cumulus instead of a stepped disc
+    for k, (r, h) in enumerate([(8.6, 2.9), (9.2, 2.5), (8.4, 3.1), (9.0, 2.6), (8.7, 2.8), (9.3, 2.4)]):
+        a = math.radians(30 + 60 * k)
+        cx, cz = 8 + r * math.cos(a), 8 + r * math.sin(a)
+        s = 3.2 if k % 2 == 0 else 2.7
+        el.append(_box([cx - s, 7.7 - h, cz - s], [cx + s, 7.7, cz + s], puff,
+                       {'origin': [cx, 6, cz], 'axis': 'y', 'angle': 45}))
+    # a few soft bumps on the top, kept low so it stays flat to stand on
+    for cx, cz, s in ((3.5, 6.0, 2.2), (12.5, 10.5, 2.0), (8.5, 1.5, 1.8)):
+        el.append(_box([cx - s, 7.6, cz - s], [cx + s, 8.7, cz + s], puff,
+                       {'origin': [cx, 8, cz], 'axis': 'y', 'angle': 45}))
+    ref = atlas.ref()
+    pack.files[f'assets/{NAMESPACE}/models/item/volt/cloud.json'] = json.dumps(
+        {'textures': {'t': ref, 'particle': ref}, 'elements': el}, separators=(',', ':')).encode()
+    _definition(pack, 'volt/cloud')
     atlas.add_to(pack)
 
 
@@ -456,3 +516,4 @@ def _bolt(pack):
 def build(pack):
     _pistol(pack)
     _bolt(pack)
+    _cloud(pack)
