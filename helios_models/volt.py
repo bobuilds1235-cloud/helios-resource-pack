@@ -250,56 +250,81 @@ LAVENDER = (176, 168, 198)
 
 
 def _pistol_elements(atlas, bright):
+    """v3 (2026-12-01): slimmer, closer to the reference. Muzzle toward -z.
+    Chamber: a tall plasma block with a stepped/chamfered lower front, a thin
+    cream bezel round its mouth and a bright emitter in it; embedded under
+    the cream top strip and hugged at the back by a rounded cream collar.
+    Body slim; tail a thin three-piece horn that dips back then curls up;
+    three sharp stepped spikes leaning forward; long grip leaning back with a
+    forward toe and two round rivets; thin cream trigger loop."""
     c = 8.0
     e = []
     rx = lambda oy, oz, a: {'origin': [c, oy, oz], 'axis': 'x', 'angle': a}
-    rz = lambda oy, oz, a: {'origin': [c, oy, oz], 'axis': 'z', 'angle': a}
-    # chamber: sides carry the mint->cyan gradient (west uv reversed so both
-    # sides run rear -> front), the muzzle face is full cyan plasma
+    ry = lambda oy, oz, a: {'origin': [c, oy, oz], 'axis': 'y', 'angle': a}
     g = atlas.uv(CYAN, 'plasma_g', bright)
     gw = [g[2], g[1], g[0], g[3]]
     p = atlas.uv(CYAN, 'plasma', bright)
-    e.append(_box([c - 2.8, 6.6, -1.0], [c + 2.8, 13.3, 7.6],
-                  {'east': g, 'west': gw, 'north': p, 'south': p, 'up': p, 'down': p}))
-    # a slanted lower front (the reference's cut corner): a plasma wedge
-    e.append(_box([c - 2.75, 6.1, -0.4], [c + 2.75, 7.7, 3.8],
-                  {'east': g, 'west': gw, 'north': p, 'south': p, 'up': p, 'down': p}, rx(6.9, 1.7, 22.5)))
-    # cream top slab over the whole length, and the collar round the chamber's back
+    pf = {'east': g, 'west': gw, 'north': p, 'south': p, 'up': p, 'down': p}
+    # --- chamber (dominant): upper block reaches furthest forward, the lower
+    # part steps back, a 45-degree chamfer joins them (the reference's
+    # slanted front)
+    e.append(_box([c - 2.4, 8.2, -1.6], [c + 2.4, 12.6, 6.4], pf))
+    e.append(_box([c - 2.35, 6.4, 0.4], [c + 2.35, 8.4, 6.4], pf))
+    e.append(_box([c - 2.3, 7.0, -0.9], [c + 2.3, 8.6, 0.9], pf, rx(7.8, 0.0, 45)))
+    # thin cream bezel round the mouth (top + two sides) and the emitter
+    bez = _faces(atlas, IVORY, 'flat', side=CREAM, top=IVORY)
+    e.append(_box([c - 2.55, 12.3, -1.9], [c + 2.55, 12.9, -0.9], bez))
+    e.append(_box([c - 2.6, 8.4, -1.85], [c - 2.25, 12.4, -1.2], bez))
+    e.append(_box([c + 2.25, 8.4, -1.85], [c + 2.6, 12.4, -1.2], bez))
+    em = atlas.uv(WHITE, 'flat', bright)
+    e.append(_box([c - 1.0, 9.4, -1.75], [c + 1.0, 11.4, -1.55],
+                  {'north': em, 'south': em, 'east': em, 'west': em, 'up': em, 'down': em}))
+    # --- cream top strip over everything, slightly narrower than the chamber
     slab = _faces(atlas, IVORY, 'trim', side=CREAM, top=IVORY)
-    e.append(_box([c - 2.3, 13.2, -1.2], [c + 2.3, 14.5, 12.6], slab))
+    e.append(_box([c - 1.9, 12.5, -1.4], [c + 1.9, 13.6, 11.8], slab))
+    # --- collar hugging the chamber's back: a box rounded by two 22.5 turns
     col = _faces(atlas, CREAM, 'trim', side=IVORY)
-    e.append(_box([c - 2.95, 6.4, 7.4], [c + 2.95, 13.6, 9.0], col))
-    # body behind the collar, lavender-grey underside
+    e.append(_box([c - 2.7, 7.0, 6.1], [c + 2.7, 12.8, 7.7], col))
+    e.append(_box([c - 2.65, 6.2, 6.2], [c + 2.65, 7.6, 7.6], col, rx(6.9, 6.9, 22.5)))
+    # --- slim body behind it, lavender-grey belly
     body = _faces(atlas, CREAM, 'trim', side=CREAM, bottom=LAVENDER)
-    e.append(_box([c - 2.1, 7.6, 8.8], [c + 2.1, 13.3, 12.6], body))
-    e.append(_box([c - 1.9, 6.9, 9.0], [c + 1.9, 7.7, 12.6], _faces(atlas, LAVENDER, side=LAVENDER)))
-    # the tail: sweeps back, then curls up into a hook
+    e.append(_box([c - 1.7, 8.4, 7.6], [c + 1.7, 12.6, 11.6], body))
+    e.append(_box([c - 1.55, 7.8, 7.6], [c + 1.55, 8.5, 11.0], _faces(atlas, LAVENDER, side=LAVENDER)))
+    # round drum under the body, where the grip meets it
+    drum = _faces(atlas, CREAM, 'flat', side=IVORY, bottom=LAVENDER)
+    e.append(_box([c - 1.5, 6.0, 7.4], [c + 1.5, 8.2, 9.6], drum))
+    e.append(_box([c - 1.45, 6.0, 7.4], [c + 1.45, 8.2, 9.6], drum, rx(7.1, 8.5, 45)))
+    # --- the tail: a thin horn, back and slightly down, then curling up
     tail = _faces(atlas, CREAM, 'trim', side=IVORY, bottom=LAVENDER)
-    e.append(_box([c - 1.8, 10.0, 12.0], [c + 1.8, 13.2, 15.6], tail, rx(11.6, 12.2, 22.5)))
-    e.append(_box([c - 1.35, 9.4, 15.0], [c + 1.35, 11.8, 18.0], tail))
-    e.append(_box([c - 0.9, 10.2, 17.4], [c + 0.9, 11.6, 20.2], _faces(atlas, IVORY, 'flat', side=CREAM, bottom=LAVENDER),
-                  rx(10.9, 17.6, -45)))
-    # three pointed fins along the top (two crossed 45-degree boxes = a spike)
-    fin = _faces(atlas, BEIGE, 'flat', side=_mix(BEIGE, BRONZE, 0.45), top=BEIGE)
-    for z, s in ((1.8, 1.0), (5.8, 1.05), (9.8, 1.1)):
-        y = 14.5
-        e.append(_box([c - 0.55, y - s, z - s], [c + 0.55, y + s, z + s], fin, rx(y, z, 45)))
-        e.append(_box([c - s * 0.75, y - s * 0.75, z - 0.5], [c + s * 0.75, y + s * 0.75, z + 0.5], fin, rz(y, z, 45)))
-    # trigger guard (cream) with the trigger spike (bronze)
+    e.append(_box([c - 1.35, 10.4, 11.2], [c + 1.35, 12.6, 14.6], tail, rx(11.5, 11.4, 22.5)))
+    e.append(_box([c - 1.0, 9.0, 14.0], [c + 1.0, 10.9, 16.9], tail))
+    e.append(_box([c - 0.7, 9.4, 16.3], [c + 0.7, 10.6, 18.9], _faces(atlas, IVORY, 'flat', side=CREAM, bottom=LAVENDER),
+                  rx(10.0, 16.5, -45)))
+    # --- three sharp spikes leaning forward: stepped square prisms turned
+    # 45 degrees (a diamond section), each step narrower, a thin needle tip
+    fin = _faces(atlas, BEIGE, 'flat', side=_mix(BEIGE, BRONZE, 0.45), top=_mix(BEIGE, (255, 255, 255), 0.3))
+    for z in (2.2, 5.6, 9.0):
+        y0 = 13.5
+        for (h0, h1, s) in ((0.0, 0.9, 0.85), (0.8, 1.6, 0.55), (1.5, 2.3, 0.28)):
+            el = _box([c - s, y0 + h0, z - s], [c + s, y0 + h1, z + s], fin, ry(y0, z, 45))
+            e.append(el)
+    # --- thin cream trigger loop and the trigger spike
     guard = _faces(atlas, CREAM, 'flat', side=IVORY)
-    e.append(_box([c - 0.7, 4.4, 5.8], [c + 0.7, 5.3, 9.6], guard))
-    e.append(_box([c - 0.7, 4.4, 5.8], [c + 0.7, 7.2, 6.7], guard))
-    e.append(_box([c - 0.35, 5.3, 7.4], [c + 0.35, 7.0, 8.0], _faces(atlas, BRONZE, side=BRONZE_DK), rx(6.1, 7.7, 22.5)))
-    # grip: two brown segments leaning back, a forward hook at the bottom
+    e.append(_box([c - 0.45, 3.4, 4.2], [c + 0.45, 4.1, 8.4], guard))
+    e.append(_box([c - 0.45, 3.4, 4.2], [c + 0.45, 6.8, 4.9], guard))
+    e.append(_box([c - 0.3, 4.2, 6.2], [c + 0.3, 6.2, 6.8], _faces(atlas, BRONZE, side=BRONZE_DK), rx(5.2, 6.5, 22.5)))
+    # --- grip: long, leaning back, slightly narrower toward the bottom, with
+    # a forward toe; bronze edge band at the top
     grip = _faces(atlas, BROWN, 'grip', side=BROWN, top=BROWN_LT, bottom=BROWN)
-    e.append(_box([c - 1.6, 2.6, 9.2], [c + 1.6, 8.0, 12.8], grip, rx(5.3, 11.0, -22.5)))
-    e.append(_box([c - 1.55, -1.8, 10.0], [c + 1.55, 3.4, 13.3], grip, rx(0.8, 11.6, -22.5)))
-    e.append(_box([c - 1.5, -2.9, 8.6], [c + 1.5, -1.3, 12.0], grip, rx(-2.1, 10.3, 22.5)))
-    # two round cream rivets on each side (octagons: two boxes 0 / 45 about x)
+    e.append(_box([c - 1.35, 2.2, 9.2], [c + 1.35, 7.0, 11.9], grip, rx(2.4, 10.6, -22.5)))
+    e.append(_box([c - 1.25, -2.2, 9.3], [c + 1.25, 2.6, 11.9], grip, rx(2.4, 10.6, -22.5)))
+    e.append(_box([c - 1.2, -3.6, 9.6], [c + 1.2, -2.2, 12.8], grip, rx(-2.9, 12.6, 22.5)))
+    e.append(_box([c - 1.45, 6.6, 8.6], [c + 1.45, 7.3, 11.4], _faces(atlas, BRONZE, side=BRONZE_DK)))
+    # --- two round rivets each side (octagons)
     riv = _faces(atlas, IVORY, 'flat', side=IVORY)
-    for ry, rzz in ((6.0, 10.4), (0.4, 12.0)):
-        e.append(_box([c - 1.85, ry - 0.7, rzz - 0.7], [c + 1.85, ry + 0.7, rzz + 0.7], riv))
-        e.append(_box([c - 1.8, ry - 0.7, rzz - 0.7], [c + 1.8, ry + 0.7, rzz + 0.7], riv, rx(ry, rzz, 45)))
+    for yy, zz in ((5.2, 9.5), (-0.6, 11.75)):
+        e.append(_box([c - 1.6, yy - 0.6, zz - 0.6], [c + 1.6, yy + 0.6, zz + 0.6], riv))
+        e.append(_box([c - 1.55, yy - 0.6, zz - 0.6], [c + 1.55, yy + 0.6, zz + 0.6], riv, rx(yy, zz, 45)))
     for el in e:
         for v in el['from'] + el['to']:
             assert -16 <= v <= 32, el
@@ -314,8 +339,8 @@ def _pistol(pack):
     # held like a pistol: barrel forward, grip down. Iterated on the rig.
     tp_r = {'rotation': [80, 0, 0], 'translation': [0, 1.0, 1.5], 'scale': [0.5, 0.5, 0.5]}
     tp_l = {'rotation': [80, 0, 0], 'translation': [0, 1.0, 1.5], 'scale': [0.5, 0.5, 0.5]}
-    fp_r = {'rotation': [0, 6, 0], 'translation': [1.4, 2.2, -3.0], 'scale': [0.42, 0.42, 0.42]}
-    fp_l = {'rotation': [0, 6, 0], 'translation': [1.4, 2.2, -3.0], 'scale': [0.42, 0.42, 0.42]}
+    fp_r = {'rotation': [0, 2, 0], 'translation': [1.9, 1.3, -2.6], 'scale': [0.37, 0.37, 0.37]}
+    fp_l = {'rotation': [0, 2, 0], 'translation': [1.9, 1.3, -2.6], 'scale': [0.37, 0.37, 0.37]}
     common = {
         'gui': {'rotation': [0, 90, 0], 'translation': [0, 0, 0], 'scale': [0.85, 0.85, 0.85]},
         'ground': {'rotation': [0, 0, 0], 'translation': [0, 2, 0], 'scale': [0.5, 0.5, 0.5]},
@@ -370,9 +395,9 @@ def _pistol(pack):
 
 def _cloud(pack):
     atlas = Atlas('volt_cloud', 64)
-    top = (250, 252, 255)
-    side = (232, 240, 250)
-    under = (204, 214, 230)
+    top = (252, 253, 255)
+    side = (236, 241, 248)
+    under = (184, 194, 210)
     puff = _faces(atlas, side, top=top, bottom=under)
     boxes = [
         ([-0.5, 4.6, 0.5], [16.5, 8.0, 15.5]),
@@ -396,6 +421,15 @@ def _cloud(pack):
         s = 3.2 if k % 2 == 0 else 2.7
         el.append(_box([cx - s, 7.7 - h, cz - s], [cx + s, 7.7, cz + s], puff,
                        {'origin': [cx, 6, cz], 'axis': 'y', 'angle': 45}))
+    # smaller rounded formations lower down round the rim (grey-bottomed)
+    low = _faces(atlas, side, top=top, bottom=under)
+    for k in range(8):
+        a = math.radians(8 + 45 * k)
+        r = 10.2 if k % 2 else 9.4
+        cx, cz = 8 + r * math.cos(a), 8 + r * math.sin(a)
+        s = 1.7 if k % 2 else 2.1
+        el.append(_box([cx - s, 4.0, cz - s], [cx + s, 6.4, cz + s], low,
+                       {'origin': [cx, 5, cz], 'axis': 'y', 'angle': 45 if k % 2 else 22.5}))
     # a few soft bumps on the top, kept low so it stays flat to stand on
     for cx, cz, s in ((3.5, 6.0, 2.2), (12.5, 10.5, 2.0), (8.5, 1.5, 1.8)):
         el.append(_box([cx - s, 7.6, cz - s], [cx + s, 8.7, cz + s], puff,
@@ -422,7 +456,8 @@ def _definition(pack, item_id):
 # ---------------------------------------------------------------------------
 
 # (across, along): along 0 = the wide upper end, 24 = the tip
-BOLT = [(-0.4, 0.0), (4.0, 0.0), (1.1, 9.6), (3.6, 9.6), (-2.5, 24.0), (-1.1, 13.6), (-4.0, 13.6)]
+BOLT = [(-0.8, 0.0), (4.4, 0.0), (1.8, 7.5), (4.6, 7.5), (0.6, 15.0), (3.0, 15.0), (-2.6, 24.0),
+        (-1.0, 16.6), (-3.4, 16.6), (-0.4, 9.2), (-3.0, 9.2)]
 
 
 def _inside(pts, x, y):
@@ -438,7 +473,7 @@ def _inside(pts, x, y):
 
 
 def _bolt_elements(atlas):
-    cell = 0.6
+    cell = 0.5
     cols = int(10.0 / cell) + 1
     rows = int(24.0 / cell)
     x0 = -5.0
@@ -461,7 +496,7 @@ def _bolt_elements(atlas):
                     nxt.append(d)
         frontier, k = nxt, k + 1
     top = 3
-    looks = [BLUE, CYAN, PALE, WHITE]
+    looks = [CYAN, PALE, WHITE, WHITE]
     e = []
     cx, cy, cz = 8.0, 8.0, 8.0
     for r in range(rows):
@@ -475,7 +510,7 @@ def _bolt_elements(atlas):
                 q += 1
             hx = 0.55 + 0.42 * L
             face = looks[L]
-            wall = _mix(looks[max(0, L - 1)], DEEP, 0.35)
+            wall = BLUE if L == 0 else _mix(CYAN, BLUE, 0.35)
             f = atlas.uv(face, 'bolt')
             w = atlas.uv(wall, 'bolt')
             # across -> y, along -> z (tip at +z)
