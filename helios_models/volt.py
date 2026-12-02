@@ -393,53 +393,101 @@ def _pistol(pack):
 #  underside; flat colours with one light row (no noise).
 # ---------------------------------------------------------------------------
 
+def _cloud_png():
+    """The cloud sprite, 128 x 48 texels (1.7 x 0.64 blocks), in a 128 x 128
+    texture. A flat-topped platform cloud: a level top edge with softly
+    rounded ends, a rounded belly built from overlapping puffs (no
+    corners), three clean tones (white top, ivory middle, pale blue-grey
+    underside) with a 1-texel lighter rim along the top and a cooler rim
+    underneath. Cut-out alpha (0 / 255). No noise."""
+    W, H = 128, 128
+    px = [(0, 0, 0, 0)] * (W * H)
+    # puffs (cx, cy, rx, ry) in texels; the top is clipped flat at y 10
+    puffs = [(64, 14, 52, 30), (30, 18, 28, 24), (98, 18, 28, 24), (14, 16, 14, 14), (114, 16, 14, 14),
+             (46, 24, 22, 22), (82, 24, 22, 22), (64, 26, 26, 21)]
+    TOP = 10
+
+    def inside(x, y):
+        if y < TOP:
+            return False
+        # rounded ends of the flat top
+        if y < TOP + 6:
+            for ex in (12, 116):
+                if (x < 12 and ex == 12) or (x > 116 and ex == 116):
+                    if (x - ex) ** 2 + (y - (TOP + 6)) ** 2 > 36:
+                        return False
+        return any(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1 for cx, cy, rx, ry in puffs)
+
+    def put(x, y, c):
+        px[y * W + x] = tuple(c) + (255,)
+    for y in range(48):
+        for x in range(W):
+            X, Y = x + 0.5, y + 0.5
+            if not inside(X, Y):
+                continue
+            # tone by depth below the top, bending with the belly
+            d = (Y - TOP) / 36
+            if d < 0.32:
+                col = (253, 254, 255)
+            elif d < 0.62:
+                col = (242, 246, 251)
+            else:
+                col = (218, 226, 238)
+            if not inside(X, Y - 1):
+                col = (255, 255, 255)
+            elif not inside(X, Y + 1) or not inside(X - 1, Y) or not inside(X + 1, Y):
+                col = (204, 214, 229)
+            put(x, y, col)
+    # top view (0..64, 48..112) and underside (64..128, 48..112): a rounded
+    # puffy outline (a core disc and 8 rim puffs), white with one soft band
+    # and a light rim; the underside in pale blue-grey
+    rim = [(32 + 20.5 * math.cos(math.radians(a)), 32 + 20.5 * math.sin(math.radians(a)), 10.5 if k % 2 else 11.8)
+           for k, a in enumerate(range(0, 360, 45))]
+    disc = [(32, 32, 24.0)] + rim
+
+    def tin(x, y):
+        return any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in disc)
+    for y in range(64):
+        for x in range(64):
+            X, Y = x + 0.5, y + 0.5
+            if not tin(X, Y):
+                continue
+            d = math.hypot(X - 32, Y - 32) / 32
+            edge = not all(tin(X + dx, Y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            t = (253, 254, 255) if d < 0.62 else (243, 247, 252)
+            u = (220, 228, 239) if d < 0.62 else (208, 217, 231)
+            if edge:
+                t = (228, 235, 245)
+                u = (194, 204, 220)
+            put(x, 48 + y, t)
+            put(64 + x, 48 + y, u)
+    return _png(W, H, px)
+
+
 def _cloud(pack):
-    atlas = Atlas('volt_cloud', 64)
-    top = (252, 253, 255)
-    side = (236, 241, 248)
-    under = (184, 194, 210)
-    puff = _faces(atlas, side, top=top, bottom=under)
-    boxes = [
-        ([-0.5, 4.6, 0.5], [16.5, 8.0, 15.5]),
-        ([-3.0, 5.0, 3.0], [19.0, 7.8, 13.0]),
-        ([2.0, 5.0, -2.5], [14.0, 7.8, 18.5]),
-        ([-1.5, 6.6, 3.0], [5.5, 8.6, 10.5]),
-        ([10.5, 6.6, 6.5], [17.0, 8.5, 14.5]),
-        ([4.0, 6.5, -1.5], [11.0, 8.45, 5.0]),
-        ([6.0, 6.6, 11.5], [13.0, 8.55, 17.5]),
-        ([-1.0, 3.4, 3.5], [6.5, 5.2, 12.5]),
-        ([9.5, 3.4, 3.5], [17.0, 5.2, 12.5]),
-        ([1.5, 2.6, 1.5], [14.5, 4.8, 14.5]),
-        ([4.0, 1.4, 4.0], [12.0, 2.8, 12.0]),
-    ]
-    el = [_box(a, b, puff) for a, b in boxes]
-    # six rounded lobes round the rim (each a box turned 45 degrees about y),
-    # so the outline bulges like a cumulus instead of a stepped disc
-    for k, (r, h) in enumerate([(8.6, 2.9), (9.2, 2.5), (8.4, 3.1), (9.0, 2.6), (8.7, 2.8), (9.3, 2.4)]):
-        a = math.radians(30 + 60 * k)
-        cx, cz = 8 + r * math.cos(a), 8 + r * math.sin(a)
-        s = 3.2 if k % 2 == 0 else 2.7
-        el.append(_box([cx - s, 7.7 - h, cz - s], [cx + s, 7.7, cz + s], puff,
-                       {'origin': [cx, 6, cz], 'axis': 'y', 'angle': 45}))
-    # smaller rounded formations lower down round the rim (grey-bottomed)
-    low = _faces(atlas, side, top=top, bottom=under)
-    for k in range(8):
-        a = math.radians(8 + 45 * k)
-        r = 10.2 if k % 2 else 9.4
-        cx, cz = 8 + r * math.cos(a), 8 + r * math.sin(a)
-        s = 1.7 if k % 2 else 2.1
-        el.append(_box([cx - s, 4.0, cz - s], [cx + s, 6.4, cz + s], low,
-                       {'origin': [cx, 5, cz], 'axis': 'y', 'angle': 45 if k % 2 else 22.5}))
-    # a few soft bumps on the top, kept low so it stays flat to stand on
-    for cx, cz, s in ((3.5, 6.0, 2.2), (12.5, 10.5, 2.0), (8.5, 1.5, 1.8)):
-        el.append(_box([cx - s, 7.6, cz - s], [cx + s, 8.7, cz + s], puff,
-                       {'origin': [cx, 8, cz], 'axis': 'y', 'angle': 45}))
-    ref = atlas.ref()
+    """The Airborne cloud v3 (2026-12-01): ONE billboarded sprite quad (the
+    script sets billboard center), so it always faces the viewer: a clean,
+    rounded cloud silhouette from every side, no cubes, facets or corners.
+    1.7 blocks wide, 0.6 tall; its flat top is at y 8 (the display origin)."""
+    ref = f'{NAMESPACE}:item/volt_cloud'
+    h = 13.6
+    uv = [0, 0, 16, 6]
+    uvm = [16, 0, 0, 6]
+    el = [{'from': [8 - h, 8 - 8.0, 8], 'to': [8 + h, 8, 8], 'shade': False, 'light_emission': 15,
+           'faces': {'south': {'uv': uv, 'texture': '#t'}, 'north': {'uv': uvm, 'texture': '#t'}}}]
     pack.files[f'assets/{NAMESPACE}/models/item/volt/cloud.json'] = json.dumps(
         {'textures': {'t': ref, 'particle': ref}, 'elements': el}, separators=(',', ':')).encode()
     _definition(pack, 'volt/cloud')
-    atlas.add_to(pack)
-
+    # the companion top disc (not billboarded): seen from above, e.g. by the
+    # rider looking down, it is the cloud's rounded top; from the side it is
+    # edge-on and the sprite above takes over
+    k = 12.4
+    top = {'from': [8 - k, 8, 8 - k], 'to': [8 + k, 8, 8 + k], 'shade': False, 'light_emission': 15,
+           'faces': {'up': {'uv': [0, 6, 8, 14], 'texture': '#t'}, 'down': {'uv': [8, 6, 16, 14], 'texture': '#t'}}}
+    pack.files[f'assets/{NAMESPACE}/models/item/volt/cloud_top.json'] = json.dumps(
+        {'textures': {'t': ref, 'particle': ref}, 'elements': [top]}, separators=(',', ':')).encode()
+    _definition(pack, 'volt/cloud_top')
+    pack.files[f'assets/{NAMESPACE}/textures/item/volt_cloud.png'] = _cloud_png()
 
 def _definition(pack, item_id):
     pack.files[f'assets/{NAMESPACE}/items/{item_id}.json'] = json.dumps({
