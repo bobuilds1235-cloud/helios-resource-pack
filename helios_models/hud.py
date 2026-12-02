@@ -34,6 +34,7 @@ Glyph chars (private use area):
     U+E200 + 2i icon i, U+E201 + 2i its brighter variant
 Icon order (index a style registers with heliosRegisterAbilityHud):
     0 rupture  1 brittle  2 singularity  3 wormhole  4 starwand  5 starfall
+    6 pulsebreaker  7 thunderstorm
 Append new icons at the end; never reorder.
 """
 import json, math
@@ -181,6 +182,8 @@ STRIP_BANKS = [
     ('D9C2FF', '9E5CF0', '6430B8'),   # 3 Wormhole: rich violet, pale purple
     ('FFF8E1', 'F5DA7A', 'C9A23E'),   # 4 StarWand: pale gold, warm white
     ('FFF1A6', 'FFC21A', 'C98A0B'),   # 5 Starfall: golden yellow, pale yellow
+    ('BDF9FF', '3399FF', '2456C7'),   # 6 Pulsebreaker: electric blue, pale cyan highlight
+    ('E8FAFF', '65E8FF', '3399FF'),   # 7 Thunderstorm: bright cyan, white highlight
 ]
 BANK_BASE = 0xE120                 # bank i, segment k: U+E120 + 8 i + k
 
@@ -404,8 +407,47 @@ def icon_starfall():
     im.outline()
     return im
 
+VOLT_W, VOLT_P, VOLT_C, VOLT_B, VOLT_D = (hexc(c) for c in ('E8FAFF', 'BDF9FF', '65E8FF', '3399FF', '2456C7'))
+IVORY_H, BRONZE_H, BROWN_H = hexc('F0E7CE'), hexc('B07A3C'), hexc('6B3F1F')
+
+def icon_pulsebreaker():
+    """The Volt pistol in profile, barrel right: a big cyan chamber in an
+    ivory frame, a swept rear, a brown grip, and a short white pulse."""
+    im = Img(ICON, ICON)
+    # rear body sweeping up to the left, and the grip
+    paint(im, lambda x, y: 1.6 <= x <= 7.6 and 4.4 <= y <= 7.8, lambda x, y: IVORY_H if y < 6.4 else BRONZE_H)
+    paint(im, lambda x, y: seg_dist(x, y, 1.6, 3.4, 3.6, 4.8)[0] <= 0.8, lambda x, y: IVORY_H)
+    paint(im, lambda x, y: seg_dist(x, y, 4.4, 8.4, 2.6, 13.8)[0] <= 1.35, lambda x, y: BROWN_H)
+    # the chamber: a rounded cyan block with an ivory frame
+    paint(im, lambda x, y: 6.4 <= x <= 12.8 and 3.2 <= y <= 9.4, lambda x, y: IVORY_H if (x < 7.4 or x > 11.8 or y < 4.2 or y > 8.4) else VOLT_C)
+    for x, y in ((9, 5), (10, 6), (9, 7)):
+        im.set(x, y, VOLT_W)
+    # fins along the top
+    for x, y in ((3, 3), (6, 3), (9, 2)):
+        im.set(x, y, IVORY_H)
+    # the pulse leaving the muzzle
+    for x, y in ((14, 6), (15, 6), (14, 5)):
+        im.set(x, y, VOLT_W if x == 14 else VOLT_P)
+    im.outline()
+    return im
+
+def icon_thunderstorm():
+    """The classic thunderbolt: wide upper slant, a zig, a long tip."""
+    im = Img(ICON, ICON)
+    pts = [(8.0, 0.5), (14.0, 0.5), (10.0, 6.0), (14.8, 6.0), (4.2, 15.6), (6.2, 9.4), (1.4, 9.4)]
+    def col(x, y):
+        if y < 6.5:
+            return VOLT_W if y < 2.6 or x < 10.6 - y * 0.6 else VOLT_P
+        if y < 9.2:
+            return VOLT_C
+        return VOLT_C if x < 6.4 - (y - 9) * 0.3 else VOLT_B
+    paint(im, lambda x, y: in_poly(pts, x, y), col, 0.45)
+    im.outline()
+    return im
+
 ICONS = [('rupture', icon_rupture), ('brittle', icon_brittle), ('singularity', icon_singularity),
-         ('wormhole', icon_wormhole), ('starwand', icon_starwand), ('starfall', icon_starfall)]
+         ('wormhole', icon_wormhole), ('starwand', icon_starwand), ('starfall', icon_starfall),
+         ('pulsebreaker', icon_pulsebreaker), ('thunderstorm', icon_thunderstorm)]
 
 def bright(im):
     """The brighter variant (READY, a Brittle shot): colours lifted toward
