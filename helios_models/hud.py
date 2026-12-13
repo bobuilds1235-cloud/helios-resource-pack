@@ -410,24 +410,40 @@ def icon_starfall():
 VOLT_W, VOLT_P, VOLT_C, VOLT_B, VOLT_D = (hexc(c) for c in ('E8FAFF', 'BDF9FF', '65E8FF', '3399FF', '2456C7'))
 IVORY_H, BRONZE_H, BROWN_H = hexc('F0E7CE'), hexc('B07A3C'), hexc('6B3F1F')
 
+# Pulsebreaker (2026-12-02): an electrified clenched fist seen from the front:
+# four finger fronts with knuckle bumps and darker gaps, the thumb across
+# them, the palm and wrist below in shaded electric blue, and a zigzag arc
+# over the knuckles with two sparks at the sides. (The pistol icon it
+# replaces is in HeliosBackups/pre-voltvfx-20261202/hud.py.bak.)
+FIST_ART = [
+    # 0123456789ABCDEF
+    "................",
+    ".....w......w...",
+    "..ww.w.....w.w..",
+    ".w....w.w.w...w.",
+    "...P..P..P..P...",
+    "..WWBWWBWWBWWB..",
+    "..PPBPPBPPBPPBw.",
+    ".wCCBCCBCCBCCB.w",
+    "w.BBDBBDBBDBBD..",
+    "..PWWWWWWWPBBD..",
+    "..CCCCCCCCBBBD..",
+    "...BBBBBBBBBD...",
+    "....DBBBBBBD....",
+    ".....DBBBBD.....",
+    ".....DDDDDD.....",
+    "................",
+]
+
 def icon_pulsebreaker():
-    """The Volt pistol in profile, barrel right: a big cyan chamber in an
-    ivory frame, a swept rear, a brown grip, and a short white pulse."""
+    """An electrified clenched fist (w arc, W highlight, P pale cyan, C cyan,
+    B electric blue, D dark electric blue)."""
     im = Img(ICON, ICON)
-    # rear body sweeping up to the left, and the grip
-    paint(im, lambda x, y: 1.6 <= x <= 7.6 and 4.4 <= y <= 7.8, lambda x, y: IVORY_H if y < 6.4 else BRONZE_H)
-    paint(im, lambda x, y: seg_dist(x, y, 1.6, 3.4, 3.6, 4.8)[0] <= 0.8, lambda x, y: IVORY_H)
-    paint(im, lambda x, y: seg_dist(x, y, 4.4, 8.4, 2.6, 13.8)[0] <= 1.35, lambda x, y: BROWN_H)
-    # the chamber: a rounded cyan block with an ivory frame
-    paint(im, lambda x, y: 6.4 <= x <= 12.8 and 3.2 <= y <= 9.4, lambda x, y: IVORY_H if (x < 7.4 or x > 11.8 or y < 4.2 or y > 8.4) else VOLT_C)
-    for x, y in ((9, 5), (10, 6), (9, 7)):
-        im.set(x, y, VOLT_W)
-    # fins along the top
-    for x, y in ((3, 3), (6, 3), (9, 2)):
-        im.set(x, y, IVORY_H)
-    # the pulse leaving the muzzle
-    for x, y in ((14, 6), (15, 6), (14, 5)):
-        im.set(x, y, VOLT_W if x == 14 else VOLT_P)
+    col = {'w': VOLT_W, 'W': VOLT_W, 'P': VOLT_P, 'C': VOLT_C, 'B': VOLT_B, 'D': VOLT_D}
+    for y, row in enumerate(FIST_ART):
+        for x, ch in enumerate(row):
+            if ch in col:
+                im.set(x, y, col[ch])
     im.outline()
     return im
 
