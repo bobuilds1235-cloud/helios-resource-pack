@@ -34,7 +34,8 @@ Glyph chars (private use area):
     U+E200 + 2i icon i, U+E201 + 2i its brighter variant
 Icon order (index a style registers with heliosRegisterAbilityHud):
     0 rupture  1 brittle  2 singularity  3 wormhole  4 starwand  5 starfall
-    6 pulsebreaker  7 thunderstorm
+    6 retired (was Volt Pulsebreaker)  7 retired (was Volt Thunderstorm)
+    8 acidpools
 Append new icons at the end; never reorder.
 """
 import json, math
@@ -182,8 +183,9 @@ STRIP_BANKS = [
     ('D9C2FF', '9E5CF0', '6430B8'),   # 3 Wormhole: rich violet, pale purple
     ('FFF8E1', 'F5DA7A', 'C9A23E'),   # 4 StarWand: pale gold, warm white
     ('FFF1A6', 'FFC21A', 'C98A0B'),   # 5 Starfall: golden yellow, pale yellow
-    ('BDF9FF', '3399FF', '2456C7'),   # 6 Pulsebreaker: electric blue, pale cyan highlight
-    ('E8FAFF', '65E8FF', '3399FF'),   # 7 Thunderstorm: bright cyan, white highlight
+    ('BDF9FF', '3399FF', '2456C7'),   # 6 retired (Volt); kept so bank indices never move
+    ('E8FAFF', '65E8FF', '3399FF'),   # 7 retired (Volt)
+    ('D8FF8C', '6EDC1E', '2E8A12'),   # 8 Acid Pools: toxic green, lime highlight (needs core hud-banks 9)
 ]
 BANK_BASE = 0xE120                 # bank i, segment k: U+E120 + 8 i + k
 
@@ -407,63 +409,39 @@ def icon_starfall():
     im.outline()
     return im
 
-VOLT_W, VOLT_P, VOLT_C, VOLT_B, VOLT_D = (hexc(c) for c in ('E8FAFF', 'BDF9FF', '65E8FF', '3399FF', '2456C7'))
 IVORY_H, BRONZE_H, BROWN_H = hexc('F0E7CE'), hexc('B07A3C'), hexc('6B3F1F')
 
-# Pulsebreaker (2026-12-02): an electrified clenched fist seen from the front:
-# four finger fronts with knuckle bumps and darker gaps, the thumb across
-# them, the palm and wrist below in shaded electric blue, and a zigzag arc
-# over the knuckles with two sparks at the sides. (The pistol icon it
-# replaces is in HeliosBackups/pre-voltvfx-20261202/hud.py.bak.)
-FIST_ART = [
-    # 0123456789ABCDEF
-    "................",
-    ".....w......w...",
-    "..ww.w.....w.w..",
-    ".w....w.w.w...w.",
-    "...P..P..P..P...",
-    "..WWBWWBWWBWWB..",
-    "..PPBPPBPPBPPBw.",
-    ".wCCBCCBCCBCCB.w",
-    "w.BBDBBDBBDBBD..",
-    "..PWWWWWWWPBBD..",
-    "..CCCCCCCCBBBD..",
-    "...BBBBBBBBBD...",
-    "....DBBBBBBD....",
-    ".....DBBBBD.....",
-    ".....DDDDDD.....",
-    "................",
-]
+# Icons 6 and 7 belonged to Volt, retired 2026-12-14 (art in
+# HeliosBackups/pre-volt-removal-20261214/pack_models/hud.py). The slots stay
+# EMPTY so later indices never move (append only, never reorder).
+def icon_retired():
+    return Img(ICON, ICON)
 
-def icon_pulsebreaker():
-    """An electrified clenched fist (w arc, W highlight, P pale cyan, C cyan,
-    B electric blue, D dark electric blue)."""
-    im = Img(ICON, ICON)
-    col = {'w': VOLT_W, 'W': VOLT_W, 'P': VOLT_P, 'C': VOLT_C, 'B': VOLT_B, 'D': VOLT_D}
-    for y, row in enumerate(FIST_ART):
-        for x, ch in enumerate(row):
-            if ch in col:
-                im.set(x, y, col[ch])
-    im.outline()
-    return im
+ACID_OUT, ACID_DEEP, ACID_BODY, ACID_LIME, ACID_GLINT = (hexc(c) for c in ('0C3608', '268A10', '54D416', 'B6FF3C', 'E4FFA8'))
 
-def icon_thunderstorm():
-    """The classic thunderbolt: wide upper slant, a zig, a long tip."""
+def icon_acidpools():
+    """A glossy pool of toxic goo with a drop falling into it (Acid Pools)."""
     im = Img(ICON, ICON)
-    pts = [(8.0, 0.5), (14.0, 0.5), (10.0, 6.0), (14.8, 6.0), (4.2, 15.6), (6.2, 9.4), (1.4, 9.4)]
-    def col(x, y):
-        if y < 6.5:
-            return VOLT_W if y < 2.6 or x < 10.6 - y * 0.6 else VOLT_P
-        if y < 9.2:
-            return VOLT_C
-        return VOLT_C if x < 6.4 - (y - 9) * 0.3 else VOLT_B
-    paint(im, lambda x, y: in_poly(pts, x, y), col, 0.45)
-    im.outline()
+    def pool(x, y):
+        return ((x - 8.0) / 7.4) ** 2 + ((y - 11.6) / 3.6) ** 2 <= 1 or math.hypot(x - 12.2, y - 9.6) <= 1.9
+    def pool_col(x, y):
+        if y > 13.4:
+            return ACID_DEEP
+        if ((x - 7.0) / 4.2) ** 2 + ((y - 10.6) / 1.5) ** 2 <= 1:
+            return ACID_LIME
+        return ACID_BODY
+    paint(im, pool, pool_col)
+    def drop(x, y):
+        return math.hypot(x - 7.6, y - 4.6) <= 2.0 or (abs(x - 7.6) <= 1.0 - (3.2 - y) * 0.45 and 1.0 <= y <= 3.2)
+    paint(im, drop, lambda x, y: ACID_LIME if x < 7.6 else ACID_BODY)
+    for x, y in ((4, 10), (5, 10), (3, 11), (6, 4), (11, 11)):
+        im.set(x, y, ACID_GLINT)
+    im.outline(ACID_OUT)
     return im
 
 ICONS = [('rupture', icon_rupture), ('brittle', icon_brittle), ('singularity', icon_singularity),
          ('wormhole', icon_wormhole), ('starwand', icon_starwand), ('starfall', icon_starfall),
-         ('pulsebreaker', icon_pulsebreaker), ('thunderstorm', icon_thunderstorm)]
+         ('retired6', icon_retired), ('retired7', icon_retired), ('acidpools', icon_acidpools)]
 
 def bright(im):
     """The brighter variant (READY, a Brittle shot): colours lifted toward

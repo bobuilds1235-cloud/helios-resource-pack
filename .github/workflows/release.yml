@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install Pillow (the V9 menu art is drawn with it)
+        run: python -m pip install pillow
       - name: Build
         run: python build.py
       - name: Release (skipped when the pack bytes did not change)
