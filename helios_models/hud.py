@@ -35,7 +35,7 @@ Glyph chars (private use area):
 Icon order (index a style registers with heliosRegisterAbilityHud):
     0 rupture  1 brittle  2 singularity  3 wormhole  4 starwand  5 starfall
     6 retired (was Volt Pulsebreaker)  7 retired (was Volt Thunderstorm)
-    8 acidpools
+    8 acidpools  9 darkmanifest  10 soultether
 Append new icons at the end; never reorder.
 """
 import json, math
@@ -186,6 +186,8 @@ STRIP_BANKS = [
     ('BDF9FF', '3399FF', '2456C7'),   # 6 retired (Volt); kept so bank indices never move
     ('E8FAFF', '65E8FF', '3399FF'),   # 7 retired (Volt)
     ('D8FF8C', '6EDC1E', '2E8A12'),   # 8 Acid Pools: toxic green, lime highlight (needs core hud-banks 9)
+    ('C9A2F5', '5B2A8C', '2E1550'),   # 9 Dark Manifestation: deep violet, lavender highlight (hud-banks 11)
+    ('FF9CF8', 'D61FCB', '7A0E72'),   # 10 Soul Tether: magenta, pale pink highlight (hud-banks 11)
 ]
 BANK_BASE = 0xE120                 # bank i, segment k: U+E120 + 8 i + k
 
@@ -439,9 +441,80 @@ def icon_acidpools():
     im.outline(ACID_OUT)
     return im
 
+VOID_OUT, VOID_CHAR, VOID_DK, VOID_VIO, VOID_MAG, VOID_HOT = (
+    hexc(c) for c in ('07040B', '231A2C', '3A1A5C', '6A34A8', 'E621DB', 'FF9CF8'))
+
+def _tendril_band(x, y, pts, w0, w1):
+    best, bt = 1e9, 0.0
+    lens = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    total, along = sum(lens), 0.0
+    for i in range(len(pts) - 1):
+        d, t = seg_dist(x, y, *pts[i], *pts[i + 1])
+        if d < best:
+            best, bt = d, (along + t * lens[i]) / total
+        along += lens[i]
+    return best <= w0 * (1 - bt) + w1 * bt, bt
+
+def icon_darkmanifest():
+    """Four dark sweeping tendrils fanning out from a magenta root (Dark Manifestation)."""
+    im = Img(ICON, ICON)
+    root = (8.0, 13.2)
+    arms = [[root, (4.8, 11.8), (2.0, 9.4), (1.0, 6.0), (2.6, 3.4)],
+            [root, (6.4, 9.8), (4.2, 6.6), (4.6, 3.2), (7.2, 1.2)],
+            [root, (9.8, 10.0), (12.0, 7.6), (12.6, 4.4), (11.4, 1.6)],
+            [root, (11.4, 12.4), (14.2, 11.4), (15.2, 8.6), (13.8, 6.2)]]
+    def col(x, y):
+        for k, arm in enumerate(arms):
+            hit, t = _tendril_band(x, y, arm, 1.45, 0.3)
+            if hit:
+                if t > 0.84:
+                    return VOID_MAG
+                lit = side(*arm[1], *arm[2], x, y) < 0
+                return VOID_VIO if lit and t > 0.25 else (VOID_DK if t > 0.2 else VOID_CHAR)
+        return VOID_CHAR
+    def body(x, y):
+        return any(_tendril_band(x, y, a, 1.45, 0.3)[0] for a in arms) or math.hypot(x - 8, y - 13.6) <= 2.1
+    paint(im, body, col)
+    paint(im, lambda x, y: math.hypot(x - 8.0, y - 13.4) <= 1.15, lambda x, y: VOID_MAG)
+    im.set(8, 13, VOID_HOT)
+    im.outline(VOID_OUT)
+    return im
+
+def icon_soultether():
+    """Two interlocked angular chain links with a bright magenta seam (Soul Tether)."""
+    im = Img(ICON, ICON)
+    def link(cx, cy, ang, x, y, rx=4.6, ry=2.7, th=1.25):
+        a = math.radians(ang)
+        u = (x - cx) * math.cos(a) + (y - cy) * math.sin(a)
+        v = -(x - cx) * math.sin(a) + (y - cy) * math.cos(a)
+        # an elongated hexagon outline (angular, not round)
+        def hexd(u, v, rx, ry):
+            return max(abs(v) / ry, (abs(u) + abs(v) * 0.6) / rx)
+        return hexd(u, v, rx, ry) <= 1 and hexd(u, v, rx - th, ry - th) > 1, u
+    A = (5.5, 10.5, -45)
+    B = (10.5, 5.5, -45)
+    def onA(x, y):
+        return link(*A, x, y, 4.6, 3.0, 1.3)[0]
+    def onB(x, y):
+        return link(*B, x, y, 4.6, 3.0, 1.3)[0]
+    def colA(x, y):
+        return VOID_VIO if (x - y) < -5.0 else VOID_DK
+    def colB(x, y):
+        return VOID_VIO if (x - y) < 4.8 else VOID_DK
+    # interlock: A passes over B at the upper-left crossing, under it at the lower-right
+    paint(im, onB, colB)
+    paint(im, lambda x, y: onA(x, y) and not (onB(x, y) and x > y), colA)
+    # the magenta seam where they lock, and the drain spark
+    paint(im, lambda x, y: onA(x, y) and onB(x, y), lambda x, y: VOID_MAG)
+    im.set(7, 8, VOID_HOT)
+    im.set(8, 7, VOID_HOT)
+    im.outline(VOID_OUT)
+    return im
+
 ICONS = [('rupture', icon_rupture), ('brittle', icon_brittle), ('singularity', icon_singularity),
          ('wormhole', icon_wormhole), ('starwand', icon_starwand), ('starfall', icon_starfall),
-         ('retired6', icon_retired), ('retired7', icon_retired), ('acidpools', icon_acidpools)]
+         ('retired6', icon_retired), ('retired7', icon_retired), ('acidpools', icon_acidpools),
+         ('darkmanifest', icon_darkmanifest), ('soultether', icon_soultether)]
 
 def bright(im):
     """The brighter variant (READY, a Brittle shot): colours lifted toward
