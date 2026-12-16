@@ -1,7 +1,7 @@
 """Void style menu sprites (32x32, helios:gui/<name>), drawn with the v9 GUI
-raster so they match the other /styles and /styleconfig icons.
+raster (menu_gui.py) so they match the other /styles and /styleconfig icons.
 
-    make(pack)            adds void, darkmanifest, soultether, withering
+    make(pack)            adds void, soultether, withering
     py -3 -m helios_models.void_gui out.png   writes a preview sheet
 
 Called from void.py (this module has no build(), so build.py never runs it
@@ -9,7 +9,7 @@ twice).
 """
 import json, math, sys
 
-from .borelius_gen.v9gui import Cv, hexc, sparkle, _png, NS
+from .menu_gui import Cv, hexc, sparkle, _png, NS
 
 K0, K1, K2 = hexc('0D0912'), hexc('1F1828'), hexc('2F2540')      # charcoal
 V0, V1, V2, V3 = hexc('2E1550'), hexc('4A2280'), hexc('6A34A8'), hexc('9A6BD8')  # violet
@@ -64,25 +64,6 @@ def i_void():
     _tendril(cv, pts, 5.0, 1.0, K2, V2, tip=M1, tip_from=0.9)
     for x, y in ((5, 6), (26, 25), (27, 7)):
         sparkle(cv, x, y, 1, V3, M2)
-    cv.outline(OUT)
-    return cv
-
-
-def i_darkmanifest():
-    """Four sweeping tendrils rising from a back sigil (ability 1)."""
-    cv = Cv()
-    root = (16, 27)
-    arms = [
-        [root, (11, 24), (5, 20), (3, 13), (6, 6)],
-        [root, (14, 21), (11, 14), (11, 8), (15, 3)],
-        [root, (18, 21), (22, 15), (23, 9), (20, 3)],
-        [root, (21, 24), (27, 21), (30, 15), (28, 8)],
-    ]
-    for k, a in enumerate(arms):
-        _tendril(cv, a, 4.6 if k in (0, 3) else 4.0, 0.9, K2 if k % 2 else V1, V2 if k % 2 else V3)
-    cv.ellipse(16, 27.5, 4.2, 2.6, V0)
-    cv.ellipse(16, 27.5, 2.4, 1.4, M1)
-    cv.set(15, 27, M2)
     cv.outline(OUT)
     return cv
 
@@ -143,7 +124,7 @@ def i_withering():
     return cv
 
 
-ICONS = {'void': i_void, 'darkmanifest': i_darkmanifest, 'soultether': i_soultether, 'withering': i_withering}
+ICONS = {'void': i_void, 'soultether': i_soultether, 'withering': i_withering}
 
 
 def make(pack):

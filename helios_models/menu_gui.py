@@ -1,10 +1,10 @@
-"""HELIOS menus, v9 (owner's V9 brief, GUI parts): original pixel-art icons
+"""HELIOS menus (/styles, /styleconfig, /bossconfig): original pixel-art icons
 (32x32 item sprites, helios:gui/<name>) and the menu backgrounds (font
 helios:gui, drawn through the chest TITLE of HELIOS menus only; vanilla
 inventory textures are never replaced).
 
     build(pack)        adds every icon, its item model, and the gui font
-    py -3 v9gui.py out_dir   writes previews (icons sheet x8, backgrounds x3)
+    py -3 -m helios_models.menu_gui out_dir   writes previews (icons x6, backgrounds x3)
 
 Background glyphs: U+E200 + (rows - 1) for chests of 1..6 rows, each 176 wide
 and 114 + 18 * rows tall, drawn with ascent 13 so its top meets the menu's top
@@ -207,57 +207,6 @@ def i_starlit():
     return cv
 
 
-def i_borelius():
-    """The boss: an ivory ice-serpent head in profile, facing right, with the
-    reference's crystal horns, cheek fin and periwinkle eye."""
-    cv = Cv()
-    # behind the skull: the rear crystal fan and the two great horns
-    cv.poly([(7, 17), (9, 13), (1, 13)], ICE_B)
-    cv.poly([(7, 14), (10, 11), (1, 7)], ICE_C)
-    cv.line(8, 13, 2.5, 8.5, ICE_W)
-    cv.poly([(9, 11), (13, 9.5), (6, 1.5), (4.5, 2.5)], ICE_B)
-    cv.line(10, 10, 5.5, 3, ICE_C)
-    cv.poly([(13, 10), (17, 9.5), (15, 1), (13, 1.5)], ICE_C)
-    cv.line(14.5, 9, 14, 2.5, ICE_W)
-    # the ear fin: ivory, a crystal edge
-    cv.poly([(10, 11.5), (13.5, 10), (10.5, 5)], IVORY_S)
-    cv.line(10.5, 6, 10.5, 10.5, ICE_C)
-    # the skull and a short tapered muzzle
-    head = [(5, 18), (6, 13), (10, 10), (16, 9), (21, 10), (25.5, 12.5), (29, 15.5), (30, 18), (28.5, 19.5),
-            (20, 20), (12, 20.5), (7, 20.5)]
-    cv.poly(head, IVORY)
-    cv.poly(head, IVORY_S, keep=lambda x, y: y >= 17)
-    for x in range(6, 30):
-        for y in range(8, 17):
-            if cv.get(x, y) == IVORY:
-                if cv.get(x, y - 1) is None or cv.get(x, y - 1) in (ICE_B, ICE_C, ICE_W, IVORY_S):
-                    cv.set(x, y, (255, 255, 255))
-                break
-    # the jaw (slightly open) and its fangs
-    jaw = [(8, 21.5), (20, 21.5), (27, 21), (25.5, 23.5), (19, 25.5), (11, 25.5), (7, 23.5)]
-    cv.poly(jaw, IVORY_S)
-    cv.poly(jaw, LAV, keep=lambda x, y: y >= 24)
-    cv.rect(12, 20, 28, 20, PUR_X)
-    cv.rect(10, 21, 26, 21, (60, 54, 120))
-    cv.set(23, 21, ICE_W)
-    cv.set(23, 22, ICE_W)
-    cv.set(19, 21, ICE_W)
-    cv.set(26, 19, ICE_W)
-    cv.set(16, 19, ICE_W)
-    # the eye under its brow: large, periwinkle, a white highlight
-    cv.poly([(14, 15), (16, 12.6), (20.4, 12.6), (21, 13.6), (18.5, 15.6), (15.5, 15.8)], PERI)
-    cv.rect(18, 13, 19, 14, (34, 38, 104))
-    cv.set(17, 13, (190, 205, 255))
-    cv.set(19, 13, (255, 255, 255))
-    cv.line(13.5, 12, 21, 11.5, LAV)
-    cv.set(28, 16, LAV_D)
-    # the cheek fin
-    cv.poly([(10, 18), (3, 20.5), (6, 23.5), (11, 21)], ICE_C)
-    cv.line(9.5, 18.5, 4.5, 21, ICE_W)
-    cv.outline()
-    return cv
-
-
 def i_rupture():
     cv = Cv()
     wave = [(2, 27), (30, 27), (29, 22), (27.5, 16), (26.5, 11), (23.5, 7.5), (18.5, 7), (13.5, 10), (9, 16), (5, 22)]
@@ -373,105 +322,6 @@ def i_starfall():
         cv.poly(star_pts(x, y, R, R * 0.45), GOLD)
         cv.poly(star_pts(x, y, R, R * 0.45), GOLD_R, keep=lambda px, py: px + py > x + y + 1)
         cv.set(x, y, GOLD_W)
-    cv.outline()
-    return cv
-
-
-def i_crown():
-    cv = Cv()
-    cv.poly([(5, 25), (27, 25), (28, 12), (22, 18), (16, 5), (10, 18), (4, 12)], ICE_C)
-    cv.poly([(5, 25), (27, 25), (27, 21), (5, 21)], ICE_B)
-    cv.line(16, 7, 16, 19, ICE_W)
-    cv.line(5, 14, 7, 20, ICE_P)
-    cv.line(27, 14, 25, 20, ICE_P)
-    cv.disc(16, 22.8, 1.6, PERI)
-    cv.disc(9.5, 23, 1.1, ICE_W)
-    cv.disc(22.5, 23, 1.1, ICE_W)
-    cv.outline()
-    return cv
-
-
-def i_hourglass():
-    cv = Cv()
-    cv.rect(7, 3, 25, 5, GOLD_R)
-    cv.rect(7, 27, 25, 29, GOLD_R)
-    cv.poly([(9, 6), (23, 6), (17, 16), (23, 26), (9, 26), (15, 16)], (190, 214, 240))
-    cv.poly([(11, 8), (21, 8), (17, 14), (15, 14)], ICE_W)
-    cv.poly([(10, 26), (22, 26), (16, 20)], ICE_C)
-    cv.line(16, 15, 16, 21, ICE_W)
-    cv.rect(7, 3, 25, 3, GOLD_P)
-    cv.outline()
-    return cv
-
-
-def i_breath():
-    cv = Cv()
-    cv.poly([(3, 15), (29, 5), (31, 16), (29, 27)], ICE_B)
-    cv.poly([(3, 15), (29, 8), (30.5, 16), (29, 24)], ICE_C)
-    cv.poly([(3, 15), (28, 11.5), (28, 20)], ICE_P)
-    cv.poly([(3, 15), (25, 14), (25, 17)], ICE_W)
-    for x, y in ((20, 7), (26, 22), (14, 11), (17, 20), (29, 12), (23, 25)):
-        cv.set(x, y, ICE_W)
-    cv.disc(3, 15.5, 2.4, ICE_W)
-    cv.outline()
-    return cv
-
-
-def i_icicle():
-    cv = Cv()
-    cv.rect(2, 3, 29, 5, ICE_B)
-    cv.rect(2, 3, 29, 3, ICE_P)
-    for x, L, w in ((7, 22, 3.2), (16, 26, 4.0), (24, 18, 3.0)):
-        cv.poly([(x - w, 5), (x + w, 5), (x + 0.4, 5 + L)], ICE_C)
-        cv.poly([(x - w, 5), (x, 5), (x + 0.4, 5 + L)], ICE_P)
-        cv.line(x - w * 0.4, 6, x, 5 + L * 0.8, ICE_W)
-    cv.outline()
-    return cv
-
-
-def i_wave_big():
-    cv = Cv()
-    for ox, s in ((-3, 0.75), (5, 1.0)):
-        pts = [(2 + ox, 28), (28 + ox * 0.2, 28), (27 + ox * 0.2, 20), (25, 11 + 6 * (1 - s)), (20, 6 + 8 * (1 - s)),
-               (14 + ox * 0.5, 9 + 6 * (1 - s)), (8 + ox, 18), (4 + ox, 24)]
-        cv.poly(pts, ICE_B if s < 1 else ICE_C)
-    cv.disc(22.5, 12, 3.2, ICE_D)
-    cv.poly([(16, 7), (21, 6), (25.5, 10), (27.5, 14), (24.5, 12), (21.5, 8.5)], ICE_W)
-    cv.rect(2, 27, 30, 28, ICE_W)
-    for x, y in ((28, 5), (30, 9), (26, 3)):
-        cv.set(x, y, ICE_W)
-    cv.outline()
-    return cv
-
-
-def i_prison():
-    cv = Cv()
-    top = [(16, 4), (28, 10), (16, 16), (4, 10)]
-    left = [(4, 10), (16, 16), (16, 29), (4, 23)]
-    right = [(16, 16), (28, 10), (28, 23), (16, 29)]
-    cv.poly(left, ICE_C)
-    cv.poly(right, ICE_B)
-    cv.poly(top, ICE_P)
-    cv.line(16, 16, 16, 29, ICE_W)
-    cv.line(5, 10, 16, 5, ICE_W)
-    cv.line(9, 20, 12, 15, ICE_W)
-    cv.line(20, 25, 24, 18, ICE_P)
-    cv.line(21, 21, 25, 21, ICE_P)
-    cv.outline()
-    return cv
-
-
-def i_core():
-    cv = Cv()
-    gem = [(16, 3), (26, 12), (16, 29), (6, 12)]
-    cv.poly(gem, ICE_B)
-    cv.poly([(16, 3), (26, 12), (16, 12)], ICE_C)
-    cv.poly([(16, 3), (6, 12), (16, 12)], ICE_P)
-    cv.poly([(6, 12), (16, 12), (16, 29)], ICE_C)
-    cv.line(16, 4, 16, 27, ICE_W)
-    cv.line(7, 12, 25, 12, ICE_W)
-    sparkle(cv, 26, 25, 2, ICE_P, ICE_W)
-    sparkle(cv, 5, 25, 1, ICE_P, ICE_W)
     cv.outline()
     return cv
 
@@ -726,13 +576,11 @@ def i_toggle_off():
 
 
 ICONS = {
-    # styles and the boss
-    'cryo': i_cryo, 'cosmic': i_cosmic, 'starlit': i_starlit, 'borelius': i_borelius,
-    # abilities and boss sections
+    # styles
+    'cryo': i_cryo, 'cosmic': i_cosmic, 'starlit': i_starlit,
+    # abilities
     'rupture': i_rupture, 'brittle': i_brittle, 'gravity': i_gravity, 'singularity': i_singularity,
     'wormhole': i_wormhole, 'starwand': i_starwand, 'starfall': i_starfall,
-    'crown': i_crown, 'hourglass': i_hourglass, 'breath': i_breath, 'icicle': i_icicle, 'wave': i_wave_big,
-    'prison': i_prison, 'core': i_core,
     # navigation and utilities
     'next': i_next, 'prev': i_prev, 'back': i_back, 'close': i_close, 'yes': i_yes, 'reset': i_reset,
     'gear': i_gear, 'help': i_help, 'styles': i_styles, 'bosses': i_bosses, 'emblem': i_emblem,

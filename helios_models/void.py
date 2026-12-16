@@ -1,13 +1,10 @@
-"""Void style (unpublished until the owner approves).
+"""Void style.
 
-  * helios:tendril/t1_1 .. t4_5 + texture helios:item/tendril: the hooded
-    boss's own tendril segments, exported unchanged from the boss sources by
-    HeliosWork/void/voidbuild.py into void_assets/ (shared asset: the same
-    20 models serve every Void player; the boss keeps its own copy).
-  * helios:void/link, helios:void/link_hot: the Soul Tether chain link.
-  * helios:gui/void, darkmanifest, soultether, withering: 32x32 menu sprites
-    (HELIOS menus; see helios_config.sk gui-icons).
-The HUD icons are in hud.py (icons 9 and 10, strip banks 9 and 10).
+  * helios:void/link, helios:void/link_hot: the Soul Tether chain link
+    (void_assets/).
+  * helios:gui/void, soultether, withering: 32x32 menu sprites (HELIOS
+    menus; see helios_config.sk gui-icons).
+The HUD icon is in hud.py (icon 10, strip bank 10; 9 is a retired slot).
 """
 import json
 import os
