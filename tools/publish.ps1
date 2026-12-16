@@ -54,7 +54,9 @@ function Get-SourceFiles {
     $keep = '\.(py|md|yml|yaml|ps1|txt)$|^\.gitignore$|^LICENSE$'
     Get-ChildItem $root -Recurse -File -Force | Where-Object {
         $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
-        $rel -notmatch '^(dist|\.git)/|__pycache__|publish\.local\.json$' -and $_.Name -match $keep
+        $rel -notmatch '^(dist|\.git)/|__pycache__|publish\.local\.json$' -and ($_.Name -match $keep -or
+            # vendored pack assets (models and textures a module copies in as-is)
+            $rel -match '^helios_models/[^/]+_assets/.+\.(json|png)$')
     } | ForEach-Object {
         $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
         $bytes = [IO.File]::ReadAllBytes($_.FullName)
