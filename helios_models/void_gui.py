@@ -1,7 +1,7 @@
 """Void style menu sprites (32x32, helios:gui/<name>), drawn with the v9 GUI
 raster (menu_gui.py) so they match the other /styles and /styleconfig icons.
 
-    make(pack)            adds void, soultether, withering
+    make(pack)            adds void, shadowgrasp, soultether, withering
     py -3 -m helios_models.void_gui out.png   writes a preview sheet
 
 Called from void.py (this module has no build(), so build.py never runs it
@@ -124,7 +124,37 @@ def i_withering():
     return cv
 
 
-ICONS = {'void': i_void, 'soultether': i_soultether, 'withering': i_withering}
+def i_shadowgrasp():
+    """A clenched shadow fist with trailing darkness (ability 1)."""
+    cv = Cv()
+    def rr(x0, y0, x1, y1, r, c, shade=None):
+        for y in range(32):
+            for x in range(32):
+                px, py = x + 0.5, y + 0.5
+                cx, cy = min(max(px, x0 + r), x1 - r), min(max(py, y0 + r), y1 - r)
+                if math.hypot(px - cx, py - cy) <= r:
+                    cv.set(x, y, shade(px, py) if shade else c)
+    # trailing darkness (left), tapered streaks
+    for (y, x0, w) in ((9, 1, 1.4), (15, 0, 2.2), (21, 2, 1.6), (26, 5, 1.0)):
+        cv.line(x0, y, 11, y + 1, K1, w)
+    cv.line(3, 15, 10, 15, V0, 1.0)
+    # wrist and hand body
+    rr(8, 21, 21, 31, 1.5, K1)
+    rr(6, 10, 27, 26, 3.0, None, lambda x, y: K2 if x > 24 or y > 23.5 else V0)
+    # four knuckles: lit tops, shaded right sides, dark gaps
+    for i in range(4):
+        x0 = 6 + 5.25 * i
+        top = 4.0 + (1.6 if i in (0, 3) else 0.0)
+        rr(x0, top, x0 + 5.25, 16, 2.4, None,
+           lambda x, y, x0=x0, top=top: V3 if (y < top + 2.2 and x < x0 + 3.6) else (K2 if x > x0 + 3.8 else V2))
+    # crease and thumb folded across the fingers
+    cv.line(6, 16.5, 20, 16.5, OUT, 1.0)
+    rr(4.5, 17, 21.5, 22.5, 2.6, None, lambda x, y: V3 if (y < 18.8 and x < 15) else (V2 if y < 20.8 else V1))
+    sparkle(cv, 27, 5, 1, V3, M2)
+    cv.outline(OUT)
+    return cv
+
+ICONS = {'void': i_void, 'shadowgrasp': i_shadowgrasp, 'soultether': i_soultether, 'withering': i_withering}
 
 
 def make(pack):

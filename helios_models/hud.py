@@ -35,7 +35,7 @@ Glyph chars (private use area):
 Icon order (index a style registers with heliosRegisterAbilityHud):
     0 rupture  1 brittle  2 singularity  3 wormhole  4 starwand  5 starfall
     6 retired (was Volt Pulsebreaker)  7 retired (was Volt Thunderstorm)
-    8 acidpools  9 retired (was Void Dark Manifestation)  10 soultether
+    8 acidpools  9 shadowgrasp (was Void Dark Manifestation)  10 soultether
 Append new icons at the end; never reorder.
 """
 import json, math
@@ -186,7 +186,7 @@ STRIP_BANKS = [
     ('BDF9FF', '3399FF', '2456C7'),   # 6 retired (Volt); kept so bank indices never move
     ('E8FAFF', '65E8FF', '3399FF'),   # 7 retired (Volt)
     ('D8FF8C', '6EDC1E', '2E8A12'),   # 8 Acid Pools: toxic green, lime highlight (needs core hud-banks 9)
-    ('C9A2F5', '5B2A8C', '2E1550'),   # 9 retired (Void Dark Manifestation, removed 2026-12-16)
+    ('A98BD6', '4A2C74', '24123C'),   # 9 Shadow Grasp: charcoal violet (slot reused 2026-12-17; was Dark Manifestation)
     ('FF9CF8', 'D61FCB', '7A0E72'),   # 10 Soul Tether: magenta, pale pink highlight (hud-banks 11)
 ]
 BANK_BASE = 0xE120                 # bank i, segment k: U+E120 + 8 i + k
@@ -444,6 +444,7 @@ def icon_acidpools():
 
 VOID_OUT, VOID_CHAR, VOID_DK, VOID_VIO, VOID_MAG, VOID_HOT = (
     hexc(c) for c in ('07040B', '231A2C', '3A1A5C', '6A34A8', 'E621DB', 'FF9CF8'))
+VOID_HI = hexc('9A6BD8')
 
 def icon_soultether():
     """Two interlocked angular chain links with a bright magenta seam (Soul Tether)."""
@@ -476,10 +477,55 @@ def icon_soultether():
     im.outline(VOID_OUT)
     return im
 
+def icon_shadowgrasp():
+    """A clenched shadow fist seen from the front: four knuckles, the thumb
+    folded across them, a narrow wrist (Shadow Grasp)."""
+    im = Img(ICON, ICON)
+    def rrect(x, y, x0, y0, x1, y1, r):
+        cx, cy = min(max(x, x0 + r), x1 - r), min(max(y, y0 + r), y1 - r)
+        return math.hypot(x - cx, y - cy) <= r
+    # wrist, then the hand under the fingers
+    paint(im, lambda x, y: rrect(x, y, 5.0, 11.0, 11.4, 15.6, 0.8), lambda x, y: VOID_CHAR)
+    paint(im, lambda x, y: rrect(x, y, 2.2, 5.0, 13.6, 13.6, 1.6),
+          lambda x, y: VOID_CHAR if x > 12.0 or y > 12.4 else VOID_DK)
+    # four curled fingers: lit knuckle, shaded right side, dark gaps
+    for i in range(4):
+        x0 = 2.2 + 2.85 * i
+        top = 2.0 + (0.8 if i in (0, 3) else 0.0)
+        paint(im, lambda x, y, x0=x0, top=top: rrect(x, y, x0, top, x0 + 2.85, 8.0, 1.3),
+              lambda x, y, x0=x0, top=top: (VOID_HI if y < top + 1.3 and x < x0 + 2.0 else
+                                            (VOID_CHAR if x > x0 + 2.0 else VOID_VIO)))
+    # the thumb, folded across: a dark crease above it keeps it apart
+    for x in range(2, 10):
+        im.set(x, 8, VOID_OUT)
+    paint(im, lambda x, y: rrect(x, y, 1.4, 9.0, 10.6, 11.8, 1.3),
+          lambda x, y: VOID_HI if y < 10.0 and x < 8.0 else (VOID_VIO if y < 11.0 else VOID_DK))
+    im.outline(VOID_OUT)
+    return im
+def icon_soultether_break():
+    """Soul Tether under strain: the two links pulled apart, a lavender
+    crack and fragments between them (shown while the chain is breaking)."""
+    im = Img(ICON, ICON)
+    def hexd(u, v, rx, ry):
+        return max(abs(v) / ry, (abs(u) + abs(v) * 0.6) / rx)
+    def link(cx, cy, x, y):
+        a = math.radians(-45)
+        u = (x - cx) * math.cos(a) + (y - cy) * math.sin(a)
+        v = -(x - cx) * math.sin(a) + (y - cy) * math.cos(a)
+        return hexd(u, v, 4.2, 2.8) <= 1 and hexd(u, v, 2.9, 1.5) > 1
+    paint(im, lambda x, y: link(4.6, 11.4, x, y), lambda x, y: VOID_VIO if x - y < -6.5 else VOID_DK)
+    paint(im, lambda x, y: link(11.4, 4.6, x, y), lambda x, y: VOID_VIO if x - y < 5.5 else VOID_DK)
+    LAV = hexc('D0B5FF')
+    for x, y in ((7, 9), (8, 8), (9, 7), (6, 7), (10, 10), (8, 6)):
+        im.set(x, y, LAV if (x + y) % 2 else VOID_HI)
+    im.outline(VOID_OUT)
+    return im
+
 ICONS = [('rupture', icon_rupture), ('brittle', icon_brittle), ('singularity', icon_singularity),
          ('wormhole', icon_wormhole), ('starwand', icon_starwand), ('starfall', icon_starfall),
          ('retired6', icon_retired), ('retired7', icon_retired), ('acidpools', icon_acidpools),
-         ('retired9', icon_retired), ('soultether', icon_soultether)]
+         ('shadowgrasp', icon_shadowgrasp), ('soultether', icon_soultether),
+         ('soultether_break', icon_soultether_break)]
 
 def bright(im):
     """The brighter variant (READY, a Brittle shot): colours lifted toward
